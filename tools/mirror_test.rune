@@ -1,0 +1,112 @@
+# Tests of tools/mirror.rune, run the way it is used, against local repositories.
+#
+#   rune tools/mirror_test.rune [FILTER]
+
+let tool = join_path(dirname(script_path()), "mirror.rune")
+let only = args().get(0, "")
+let work = temp_dir()
+defer { remove_tree(work) }
+
+let who = {GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid"}
+
+fn git(dir, list) {
+	return ($ git -C {dir} {list} with env: who).out.trim()
+}
+
+# A source repository with a main branch, a second branch and a tag.
+fn make_source(name) {
+	let dir = join_path(work, name)
+	let r = $ git init --quiet --initial-branch=main {dir}
+	git(dir, ["commit", "--quiet", "--allow-empty", "-m", "one"])
+	git(dir, ["branch", "side"])
+	git(dir, ["tag", "v0"])
+	return dir
+}
+
+fn mirror(source, dir) {
+	let r = try $ {rune_path()} {tool} {source} {dir} with timeout: 5m
+	return {code: r.code, said: r.out + r.err}
+}
+
+fn mirrored(source, dir) {
+	let r = mirror(source, dir)
+	if r.code != 0 { fail "mirroring failed with {r.code}\n{r.said}" }
+}
+
+fn refs(dir) {
+	return git(dir, ["for-each-ref", "--format=%(refname) %(objectname)"])
+}
+
+fn equal(what, expected, actual) {
+	if expected != actual { fail "{what}\nexpected: {expected}\nactual:   {actual}" }
+}
+
+var ran = 0
+var failed = 0
+fn case(name, body) {
+	if only != "" && !name.contains(only) { return }
+	ran += 1
+	try {
+		body()
+		print("pass  " + name)
+	} catch e {
+		failed += 1
+		print("FAIL  " + name + ": " + e.msg)
+	}
+}
+
+case("the first run copies every branch and tag", () => {
+	let source = make_source("first")
+	let dir = join_path(work, "first.git")
+	mirrored(source, dir)
+	equal("refs", refs(source), refs(dir))
+})
+
+case("a later run follows new commits and deleted branches", () => {
+	let source = make_source("later")
+	let dir = join_path(work, "later.git")
+	mirrored(source, dir)
+	git(source, ["commit", "--quiet", "--allow-empty", "-m", "two"])
+	git(source, ["branch", "-D", "side"])
+	mirrored(source, dir)
+	equal("refs", refs(source), refs(dir))
+})
+
+case("a push into the mirror is refused", () => {
+	let source = make_source("into")
+	let dir = join_path(work, "into.git")
+	mirrored(source, dir)
+	let before = refs(dir)
+	let r = try $ git -C {source} push {dir} main:refs/heads/intruder with env: who
+	if r.ok { fail "the push was accepted" }
+	if !r.err.contains("read-only mirror") { fail "refused for another reason\n" + r.err }
+	equal("mirror refs", before, refs(dir))
+})
+
+case("nothing is pushed from the mirror to its source", () => {
+	let source = make_source("back")
+	let dir = join_path(work, "back.git")
+	mirrored(source, dir)
+	let before = refs(source)
+	let head = git(dir, ["rev-parse", "main"])
+	git(dir, ["update-ref", "refs/heads/local-only", head])
+	let r = try $ git -C {dir} push origin local-only
+	if r.ok { fail "the push left the mirror" }
+	mirrored(source, dir)
+	equal("source refs", before, refs(source))
+	equal("mirror refs", before, refs(dir))
+})
+
+case("a repository that is not this mirror is left alone", () => {
+	let source = make_source("other")
+	let dir = make_source("precious")
+	git(dir, ["branch", "keep"])
+	let before = refs(dir)
+	let r = mirror(source, join_path(dir, ".git"))
+	if r.code != 1 { fail "exit code {r.code}\n{r.said}" }
+	if !r.said.contains("not a mirror") { fail r.said }
+	equal("refs", before, refs(dir))
+})
+
+print("{ran - failed} of {ran} pass")
+if failed > 0 || ran == 0 { exit(1) }
