@@ -1,0 +1,34 @@
+# Windows x64
+
+What AntiASM relies on for Windows x64. The calling-convention evidence is in [win64-abi-probes.md](win64-abi-probes.md). Opcode coverage is added here as the encoder grows.
+
+## The compiler this is measured against
+
+Odin dev-2026-12 (709b1cf510c95f4890976aae2f57e06e2efde230), the one in `toolchain.lock`. A refresh of the compiler invalidates everything below until the probes have run again (docs/building.md).
+
+## What Odin's December 2026 newsletter says
+
+Source: [Odin newsletter, December 2026](https://odin-lang.org/news/newsletter-2026-12/), read on 2026-12-05.
+
+Under "Odin release highlights", one point covers calling conventions. In short: the ABI now matches MSVC and clang, with `proc "vectorcall"`, an MSVC-compatible Win32 `fastcall`, and SIMD vectors passed correctly on SysV and Win64.
+
+Nothing else in the newsletter covers SIMD passing, Win64, vectorcall, fastcall, the `"c"` convention or aggregates by value. It gives no rules and no examples. So the rules below come from Microsoft's documentation of the x64 and vectorcall conventions.
+
+What the probes can and cannot show: both sides are Odin, built by one compiler, so a pass shows that Odin agrees with itself. An error made the same way on both sides goes unseen. Agreement with MSVC is shown here only by reading the compiler's generated code (`odin build -build-mode:asm`) against Microsoft's documentation. It is not proven by a run against independently produced code. That comes when AntiASM's encoder replaces one side.
+
+- **SIMD passing on Win64.** The newsletter says it is now correct. The generated code for `"c"` agrees with the documentation: 128-bit and 256-bit vectors go by reference in the parameter's slot, and a 128-bit result comes back in XMM0. 256-bit results have been checked only from Odin to Odin.
+- **vectorcall.** The newsletter says it is new or now MSVC-compatible. The generated code agrees with the documented positional rules: vectors and HVAs in XMM0-5 or YMM0-5, HVA and HFA results in XMM0-3, and symbol decoration `name@@bytes`. There is one condition: 256-bit vectors take YMM registers only when AVX is enabled for the build.
+- **fastcall.** The newsletter's change is to Win32 (x86) `fastcall`. On x64 MSVC treats `__fastcall` as the default x64 convention. AntiASM does not target Win32, so `fastcall` is not probed. It would be probed only if Win32 ever became a target.
+
+## Calling conventions AntiASM uses with Odin
+
+- Exported kernels use an explicit `"c"` or `"vectorcall"` convention and fixed-width types (docs/handoff/TOOLCHAIN.md). Odin's own convention, `context`, slices, unions and allocators stay inside Odin.
+- `"c"` on Win64 has four positional slots: RCX, RDX, R8, R9 for integers and pointers, XMM0-3 for floats. Each position uses exactly one slot, whatever kind the other positions are. From the fifth position on, arguments go on the stack after 32 bytes of shadow space. Aggregates of 1, 2, 4 or 8 bytes are passed by value in their slot. Every other size, and every vector, is passed by reference to a copy the caller makes. Aggregate results of 1, 2, 4 or 8 bytes come back in RAX, even when they hold floats (`{f32,f32}` and `{f64}` were seen in RAX in the generated code). Larger ones are written through a hidden pointer that the caller passes in RCX, which pushes every argument one slot to the right, and RAX returns that pointer. Only scalar floats and 128-bit vectors come back in XMM0.
+- `"vectorcall"` keeps the same positional integer slots, but floats, vectors and HVAs may use XMM0-5 or YMM0-5. Vectors past the sixth go by reference. HVA and HFA results come back in XMM0-3. The symbol is decorated as `name@@N`, where N is the bytes of the parameters, so a foreign declaration from AntiASM must link to the decorated name.
+
+## Found by the probes (Odin-specific)
+
+1. **256-bit vectors need AVX in the build.** With the default micro-architecture, Odin passes a `#simd[8]f32` vectorcall parameter as two XMM registers, using two positions. With `-microarch:x86-64-v3` it uses one YMM register, which is what Microsoft documents (seen in the generated code, not yet run against non-Odin code). Odin to Odin, both work. To interoperate with MSVC or clang, or with AntiASM's own emitted code, a 256-bit vectorcall interface must be built with AVX enabled.
+2. **One foreign symbol, one convention.** Two `foreign` declarations of the same link name with different conventions are merged silently: the second declaration is called with the first one's convention. AntiASM-generated bindings must declare each symbol once. The probes' control case uses its own symbol for this reason.
+
+Both observations are recorded against dev-2026-12. They are checked again on every compiler refresh.

@@ -13,3 +13,10 @@
 - Odin dev-2026-12 isolated and locked (toolchain.lock, windows-amd64). `rune tools/toolchain.rune fetch` downloads, verifies, unpacks and checks it; see docs/building.md.
 - `rune tools/toolchain_test.rune`: 8 of 8 pass on Windows x64, including a wrong version, another compiler, another core and a wrong archive.
 - Failing cases: none. Not yet: a locked compiler for Linux or macOS (the check says so there), ABI probes. Next action: AA-0.3 and AA-0.4.
+
+## 2026-12-05: Win64 ABI probes (AA-0.3)
+
+- Odin newsletter of December 2026 read; what it says on SIMD passing, Win64, vectorcall and fastcall is in docs/targets/win64.md with its link.
+- `rune tests/abi/run.rune`: 50 Odin-to-Odin cases (`"c"` and `"vectorcall"`; scalars across the register/stack boundary, mixed integer and FP positions, returns, aggregates by size class, 128- and 256-bit vectors, HFA and HVA, and a control that must see a convention mismatch) pass on Windows x64 at `-o:minimal`, `-o:speed`, and both again with `-microarch:x86-64-v3`. Results: docs/targets/win64-abi-probes.md.
+- Found (from the generated code, not yet run against non-Odin code): 256-bit vectorcall parameters take YMM registers, as Microsoft documents, only with AVX enabled; two foreign declarations of one symbol with different conventions are merged silently.
+- Failing cases: none. Not yet: emitted machine code on one side of the probes (needs the encoder), `aasm test abi` (AA-0.4). Supported targets: none qualified yet. Next action: AA-0.4.
