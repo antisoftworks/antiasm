@@ -1,0 +1,9 @@
+(layout Buf (size 32) (align 8)
+	(field data ptr 0)
+	(field len u64 8)
+	(field cap u64 16)
+	(field flags u32 24))
+
+(fn buf_len ((b ptr)) ((n u64))
+	(load n (mem b Buf.len))
+	(ret))

@@ -1,0 +1,3 @@
+(error E0412 "x64 block writes ymm2, which is not in its clobbers"
+	(at "demo.aasm" 40 10 40 14)
+	(fix (insert "demo.aasm" 38 55 "ymm2 ")))

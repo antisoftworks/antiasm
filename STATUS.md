@@ -42,3 +42,9 @@
 - `aasm test` on a `-o:speed` build: 17 of 17 pass on Windows x64.
 - Seen on GitHub: with a failing fixture the build job failed at its tests and publish was skipped, with no release made (run 47539059456, on a temporary branch); the first run on main published the `nightly` pre-release of 44aa8b6 (run 47539367673) and the next one skipped (run 47539499531).
 - Failing cases: none. Supported targets: none qualified yet. Next action: M1.
+
+## 2026-12-05: syntax mockups (AA-1.1)
+
+- Three syntaxes written out for the same six pieces (sum loop, layout, Win32 import and call, L0 block with clobbers, contract, diagnostic): docs/mockups/syntax, pages a-lines.html (existing style), b-ssa.html and c-sexpr.html.
+- Tokens counted from provider usage with `rune docs/mockups/syntax/measure.rune` (tokens.json), the same on Opus 5.5, Sonnet 5.5 and Haiku 5.5: whole set A 1,095, B 1,023, C 1,038; source alone A 946, B 964, C 958.
+- Failing cases: none. Supported targets: none qualified yet. Next action: the owner's pick, then AA-1.2 for the syntax picked. Nothing is built on the syntax before it (D10).

@@ -1,0 +1,2 @@
+demo.aasm:45:9 E0412 x64 block writes ymm2, which is not in its clobbers
+fix demo.aasm:43:62 insert "ymm2, "

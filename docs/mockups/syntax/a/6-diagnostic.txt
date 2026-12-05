@@ -1,0 +1,6 @@
+demo.aasm:44:9: error E0412: x64 block writes ymm2, which is not in its clobbers
+44 |         vpxor ymm2, ymm2, ymm2
+   |               ^^^^
+fix: insert "ymm2, " at 42:54
+42 |     x64 [in p, n; out s; scratch i; clobber ymm0, ymm1, ymm2, ymm.hi, flags] {
+   |                                                         ++++++

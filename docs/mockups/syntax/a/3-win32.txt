@@ -1,0 +1,13 @@
+import kernel32 "kernel32.dll" {
+	GetStdHandle :: fn "win64" (which: u32) -> ptr
+	WriteFile :: fn "win64" (file: ptr, buf: ptr, len: u32, written: ptr, overlapped: ptr) -> u32
+}
+
+STD_OUTPUT_HANDLE :: u32 0xFFFFFFF5
+hello :: rodata "hello\n"
+
+say_hello :: fn() -> (ok: u32) [h: ptr, written: slot u32] {
+	call h, kernel32.GetStdHandle(STD_OUTPUT_HANDLE)
+	call ok, kernel32.WriteFile(h, &hello, len(hello), &written, nil)
+	ret
+}
