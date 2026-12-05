@@ -1,0 +1,142 @@
+# Tests of .github/review-check.jq, run the way the review workflow runs it.
+#
+#   rune tools/review_check_test.rune [FILTER]
+
+let filter = join_path(dirname(script_path()), "..", ".github", "review-check.jq")
+let only = args().get(0, "")
+let work = temp_dir()
+defer { remove_tree(work) }
+
+let head = "6a66ecf888c0000000000000000000000000abcd"
+let older = "99e66af9d609000000000000000000000000abcd"
+let began = "2026-12-05T15:00:00Z"
+let before = "2026-12-05T14:59:59Z"
+let after = "2026-12-05T15:03:00Z"
+
+fn comment(who, at, body) {
+	return {user: {login: who}, created_at: at, body: body}
+}
+
+# A file of one JSON value a line, as `gh api --jq '.[]'` writes them.
+fn stream(name, values) {
+	let path = join_path(work, name)
+	write_file(path, values.map((v) => to_json(v)).join("\n"))
+	return path
+}
+
+fn verdict(ran, issue, inline, writers) {
+	let i = stream("issue.json", issue)
+	let l = stream("inline.json", inline)
+	let w = stream("writers.json", writers)
+	let r = try $ jq -n -r --slurpfile issue {i} --slurpfile inline {l} --slurpfile writers {w} --arg ran {ran} --arg since {began} --arg head {head} -f {filter} with timeout: 1m
+	if !r.ok { fail "jq failed with code {r.code}: {r.err.trim()}" }
+	return r.out.trim()
+}
+
+fn passes(said) {
+	if !said.starts_with("ok: ") { fail "expected the check to pass, got: {said}" }
+}
+
+fn fails(said) {
+	if !said.starts_with("fail: ") { fail "expected the check to fail, got: {said}" }
+}
+
+var ran = 0
+var failed = 0
+fn case(name, body) {
+	if only != "" && !name.contains(only) { return }
+	ran += 1
+	try {
+		body()
+		print("pass  " + name)
+	} catch e {
+		failed += 1
+		print("FAIL  " + name + ": " + e.msg)
+	}
+}
+
+# The model ran.
+
+case("a run that posted nothing fails", () => {
+	fails(verdict("true", [], [], []))
+})
+
+case("a top-level comment of this run passes", () => {
+	passes(verdict("true", [comment("claude[bot]", after, "No findings.")], [], []))
+})
+
+case("an inline comment of this run passes", () => {
+	passes(verdict("true", [], [comment("claude[bot]", after, "wraps")], []))
+})
+
+case("a comment posted the second the run began passes", () => {
+	passes(verdict("true", [comment("claude[bot]", began, "No findings.")], [], []))
+})
+
+case("the model's comments of an earlier run do not count", () => {
+	let old = [comment("claude[bot]", before, "No findings.")]
+	fails(verdict("true", old, old, []))
+})
+
+case("another account's comments do not count", () => {
+	let other = [comment("someone", after, "No findings.")]
+	fails(verdict("true", other, other, []))
+})
+
+case("a review by hand does not replace a silent model run", () => {
+	let by_hand = [comment("keeper", after, "Reviewed by hand: {head}\nNo findings.")]
+	fails(verdict("true", by_hand, [], ["keeper"]))
+})
+
+# The model did not run.
+
+case("no model run and no comment fails", () => {
+	fails(verdict("false", [], [], []))
+})
+
+case("no model run is not saved by the model's older comments", () => {
+	let old = [comment("claude[bot]", after, "No findings.")]
+	fails(verdict("false", old, old, []))
+})
+
+case("a writer's review of this commit passes", () => {
+	let by_hand = [comment("keeper", before, "Reviewed by hand: {head}\nNo findings.")]
+	passes(verdict("false", by_hand, [], ["keeper"]))
+})
+
+case("a review typed in the browser, with CRLF line ends, passes", () => {
+	let by_hand = [comment("keeper", after, "Reviewed by hand: {head} \r\n\r\nOne finding, fixed.\r\n")]
+	passes(verdict("false", by_hand, [], ["other", "keeper"]))
+})
+
+case("a review of an older commit fails", () => {
+	let stale = [comment("keeper", after, "Reviewed by hand: {older}\nNo findings.")]
+	fails(verdict("false", stale, [], ["keeper"]))
+})
+
+case("a review by someone who cannot write fails", () => {
+	let outside = [comment("passerby", after, "Reviewed by hand: {head}\nNo findings.")]
+	fails(verdict("false", outside, [], ["keeper"]))
+})
+
+case("a login that is part of a writer's login fails", () => {
+	let near = [comment("keep", after, "Reviewed by hand: {head}\nNo findings.")]
+	fails(verdict("false", near, [], ["keeper"]))
+})
+
+case("the marker alone, saying nothing found or not, fails", () => {
+	let bare = [comment("keeper", after, "Reviewed by hand: {head}\n \n")]
+	fails(verdict("false", bare, [], ["keeper"]))
+})
+
+case("the marker below the first line fails", () => {
+	let quoted = [comment("keeper", after, "Not yet. Post\nReviewed by hand: {head}\nwhen done.")]
+	fails(verdict("false", quoted, [], ["keeper"]))
+})
+
+case("a comment without a body is read as no review", () => {
+	fails(verdict("false", [comment("keeper", after, nil)], [], ["keeper"]))
+})
+
+print("{ran - failed} of {ran} passed")
+if failed > 0 || ran == 0 { exit(1) }
