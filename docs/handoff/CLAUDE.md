@@ -1,0 +1,6 @@
+# Implementation mandate
+Build the assembler in Odin. First read TOOLCHAIN.md and satisfy its compiler gate. Then follow PLAN.md in order. Complete missing specs alongside each vertical slice and ship working code and test evidence in that slice. Begin with a local repository inventory and record actual results in STATUS.md. The initial package is a design handoff.
+
+Own all production code. Use Odin base/core and documented OS interfaces. No external package downloads, library linkage, shell-out assembler/linker, vendor packages, copied code generators or imported timing databases by default. Study PROJECTS.md. For any proposed exception record the missing capability, measured benefit, implementation and maintenance cost, provenance, distribution terms and fallback. Obtain the owner's decision before adoption.
+
+Keep the CLI, MCP adapter and optimizer on the same typed operations. Reject unknown operations, illegal encodings and unsupported ABIs explicitly. Keep hardware estimates, actual measurements, test evidence and formal proofs distinct. Default builds must be deterministic and offline. Preserve a correct scalar fallback. End each milestone with reproducible commands, failing cases, measured metrics, supported targets and next action in STATUS.md.
