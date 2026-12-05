@@ -1,5 +1,46 @@
 # Building
 
+AntiASM builds on Windows x64 today. You need Git, [Rune](https://antisoftworks.com/rune), and Visual Studio or its Build Tools with the C++ workload (Odin uses its linker).
+
+## From a clean checkout
+
+In PowerShell:
+
+```
+git clone https://github.com/antisoftworks/antiasm
+cd antiasm
+rune tools/toolchain.rune fetch
+$odin = rune tools/toolchain.rune path
+mkdir build
+& $odin build cmd/aasm -out:build/aasm.exe -o:minimal
+build\aasm.exe version
+build\aasm.exe test
+```
+
+Work builds use `-o:minimal`, releases and benchmarks `-o:speed`, never `-o:none`. `ODIN_ROOT`, if set, must be cleared first so the compiler reads its own `core`.
+
+## Tests
+
+`aasm` is its own test runner:
+
+```
+aasm test               # every test
+aasm test fixture       # those whose names contain "fixture"
+aasm test abi --list    # their names, without running them
+```
+
+Each test prints one line (`pass`, `FAIL` or `skip`), with details of a failure indented below it. The exit status is 0 when all pass, 1 when a test failed, and 2 for wrong use or when no test matches. The repository is found from the current folder upwards; `--root DIR` names another. A leak or a bad free fails the test that made it.
+
+| Names | What they check |
+|---|---|
+| `runner.` | the runner itself |
+| `cli.` | the command line, by running `aasm` |
+| `toolchain.` | `aasm` was built with the locked compiler |
+| `fixture.` | byte fixtures in `tests/fixtures`; `fixture.x64.return-constant` calls its machine code natively |
+| `abi.` | the [ABI probes](targets/win64-abi-probes.md); these build with the locked compiler, so it must be fetched |
+
+CI (`.github/workflows/ci.yml`) runs the same build and `aasm test` on Windows for every pull request.
+
 ## The toolchain
 
 AntiASM is built with one exact Odin compiler, recorded in `toolchain.lock`. It lives in a folder of its own, so another Odin on the same machine is never touched or used.

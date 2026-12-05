@@ -1,0 +1,74 @@
+name: CI
+
+# Builds aasm with the compiler of toolchain.lock and runs its tests (DECISIONS.md D5, D13).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # Only the archive is cached; its hash is checked on every run.
+      - name: Cache the Odin archive
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/odin-*.zip
+          key: odin-windows-x64-${{ hashFiles('toolchain.lock') }}
+
+      # Rune has no public Windows download, so this step does what
+      # tools/toolchain.rune fetch does, from the same lock (D13).
+      - name: Fetch the locked Odin and check its SHA-256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = (Get-Content toolchain.lock -Raw | ConvertFrom-Json).platforms.'windows-amd64'
+          $archive = Join-Path $env:RUNNER_TEMP $pin.asset
+          if (-not (Test-Path $archive)) {
+            curl.exe --fail --location --silent --show-error --output $archive $pin.url
+            if ($LASTEXITCODE -ne 0) { throw "download failed: $($pin.url)" }
+          }
+          $got = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $pin.sha256) { throw "sha256 of $($pin.asset): expected $($pin.sha256), got $got" }
+          $root = Join-Path $env:LOCALAPPDATA 'antiasm\toolchain'
+          $dir = Join-Path $root (Split-Path $pin.exe)
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $dir "--strip-components=$($pin.strip)"
+          if ($LASTEXITCODE -ne 0) { throw "unpacking $archive failed" }
+          $odin = Join-Path $root $pin.exe
+          $got = (Get-FileHash $odin -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $pin.exe_sha256) { throw "sha256 of the compiler: expected $($pin.exe_sha256), got $got" }
+          "ODIN=$odin" >> $env:GITHUB_ENV
+
+      - name: Build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          & $env:ODIN build cmd/aasm -out:build/aasm.exe -o:minimal -vet -strict-style
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The other targets are not qualified yet; their code must still type-check.
+      - name: Check the other targets
+        shell: pwsh
+        run: |
+          foreach ($target in 'linux_amd64', 'linux_arm64', 'darwin_arm64') {
+            & $env:ODIN check cmd/aasm "-target:$target" -vet -strict-style
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Test
+        run: build\aasm.exe version && build\aasm.exe test
+        shell: cmd

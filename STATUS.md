@@ -20,3 +20,11 @@
 - `rune tests/abi/run.rune`: 50 Odin-to-Odin cases (`"c"` and `"vectorcall"`; scalars across the register/stack boundary, mixed integer and FP positions, returns, aggregates by size class, 128- and 256-bit vectors, HFA and HVA, and a control that must see a convention mismatch) pass on Windows x64 at `-o:minimal`, `-o:speed`, and both again with `-microarch:x86-64-v3`. Results: docs/targets/win64-abi-probes.md.
 - Found (from the generated code, not yet run against non-Odin code): 256-bit vectorcall parameters take YMM registers, as Microsoft documents, only with AVX enabled; two foreign declarations of one symbol with different conventions are merged silently.
 - Failing cases: none. Not yet: emitted machine code on one side of the probes (needs the encoder), `aasm test abi` (AA-0.4). Supported targets: none qualified yet. Next action: AA-0.4.
+
+## 2026-12-05: bootstrap (AA-0.4)
+
+- `aasm version` and `aasm test [filter]` (src/testing, cmd/aasm). First fixture: tests/fixtures/x64/return-constant.hex, 6 bytes of x64 called natively, returns 42.
+- The ABI probes now run as `aasm test abi` (tests/abi/run.rune is gone).
+- `aasm test`: 17 of 17 pass on Windows x64 with Odin dev-2026-12, built at -o:minimal. cmd/aasm type-checks for linux_amd64, linux_arm64 and darwin_arm64.
+- CI: .github/workflows/ci.yml on windows-latest (DECISIONS.md D13).
+- Failing cases: none. Supported targets: none qualified yet. Next action: AA-0.6 and AA-0.9, then M1.

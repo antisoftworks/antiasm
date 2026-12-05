@@ -5,10 +5,14 @@ Story AA-0.3. Rules and findings: [win64.md](win64.md).
 ## How they run
 
 ```
-rune tests/abi/run.rune [FILTER] [--opt minimal|speed] [--microarch NAME]
+aasm test abi              # all four builds
+aasm test abi.v3-speed     # one of them
+build\abi\minimal\abi-caller.exe [FILTER]    # the table of one build, by case
 ```
 
-The caller (`tests/abi/caller`) and the callee (`tests/abi/callee`) are separate Odin units. The callee is built as a DLL, and the caller links to it through its import library, so every probed call crosses a real boundary and cannot be inlined. Both are built with the locked compiler: the script checks it against `toolchain.lock` first. Each side is built again only when its sources, the compiler or the flags change. Once `aasm test abi` exists (AA-0.4), it runs the same probes.
+The builds are `abi.minimal`, `abi.speed`, `abi.v3-minimal` and `abi.v3-speed` (see Results). The `v3` ones are skipped on a processor without AVX2.
+
+The caller (`tests/abi/caller`) and the callee (`tests/abi/callee`) are separate Odin units. The callee is built as a DLL, and the caller links to it through its import library, so every probed call crosses a real boundary and cannot be inlined. Both are built with the locked compiler: the test refuses a compiler whose SHA-256 is not the one in `toolchain.lock`. Each side is built again only when its sources, the compiler or the flags change.
 
 Every argument carries an asymmetric sentinel: a different value in every position and in every byte, with signs mixed and the top bits of narrow integers set. An argument in the wrong slot, cut short, extended the wrong way, or with its halves swapped therefore never matches. For an argument case the callee returns a mask with one bit per parameter that arrived wrong. For a return case the caller compares the result byte for byte.
 
