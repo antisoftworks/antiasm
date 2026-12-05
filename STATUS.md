@@ -63,3 +63,11 @@
 - 3 examples named as fixtures (`diag-E0412`, `diag-E0513`, `diag-E0301`), source with its text and JSON output. Their spans and marks, and every template against the 80-byte budget, were counted once by hand-run throwaway checks, not kept; the checks that bind are the fixture test and the catalogue test that the document asks for with the checker (AA-2.x).
 - Not checked by a program yet: there is no checker before AA-2.x, which turns the examples into fixtures under tests/fixtures/diagnostics/.
 - Failing cases: none. Supported targets: none qualified yet. Next action: AA-1.4 (semantics notes).
+
+## 2026-12-05: semantics notes v0 (AA-1.4)
+
+- docs/semantics.md: 81 rules with stable IDs in 13 areas: the three outcomes (a result, a named trap, or a rejection; no undefined behaviour), values, integer wraparound and `.trap`, sign and zero extension, shifts (count mod N, constant counts of N or more rejected), division (truncating, rem MIN by -1 is 0, div traps), compares, flags (none visible in L1, exact per the SDM in L0), memory and live regions, alignment, aliasing, the memory effects of calls, FP (strict by default, reassociation opt-in, NaN bits per target), and seven trap kinds with precise traps.
+- Every rule is listed against the tests that will check it and the story that writes them. New stories for tests no story held: AA-3.9 (interpreter for the M3 operations), AA-8.7 (L0 block checker), AA-8.8 (FP delta in L1) and AA-8.9 (FP in the interpreter).
+- docs/diagnostics.md: four codes the rules need, E0420, E0421, E0528 and E0529.
+- Not checked by a program yet: there is no interpreter before AA-2.4.
+- Failing cases: none. Supported targets: none qualified yet. Next action: the M1 show.
