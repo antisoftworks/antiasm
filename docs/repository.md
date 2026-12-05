@@ -8,9 +8,22 @@
 - The checks `windows-x64` (CI) and `review` (the Claude review) must succeed.
 - Force pushes and deleting the branch are refused.
 
-The `review` check fails when the model ran and posted no comment. A pull request that changes the review workflow gets no model review (the action refuses a workflow that differs from `main`'s), so the maintainer reads it.
+## The review check
 
-No approving review is required: merging is the maintainer's act, after the review's findings are answered. The review does not run on pull requests from forks, and GitHub counts a skipped check as passed, so the maintainer reads those changes before merging.
+A green `review` check means a review was posted on the pull request (D16).
+
+- When the model ran, the check passes only if that run posted a top-level or an inline comment. When it posted nothing, run the job again.
+- No model runs on a pull request that changes the review workflow (the action refuses a workflow that differs from `main`'s) or that comes from a fork. The check fails until someone with write access reads the change, posts a top-level comment and runs the job again. The comment's first line is exactly this, with the head commit's 40 characters, and what was found follows it:
+
+```
+Reviewed by hand: <head commit>
+```
+
+- A new commit needs a new review.
+
+The verdict is `.github/review-check.jq`, which the workflow reads from the base branch; its tests: `rune tools/review_check_test.rune [FILTER]`. A pull request from a fork or one that changes the workflow can change the check itself, so the maintainer reads the workflow's difference first.
+
+No approving review is required: merging is the maintainer's act, after the review's findings are answered.
 
 Read the protection back with:
 
