@@ -249,6 +249,8 @@ Each row gives the code, the stage, the message template (with `{placeholders}` 
 | E0417 | check | `{name} is {type} and cannot sit in {reg}` | · |
 | E0418 | check | `{name} is in out but the block never writes it` | · |
 | W0419 | check | `{name} is in in but the block never reads it` | certain: delete it from `in` |
+| E0420 | check | `{insn} reads {flag}, which {prev} leaves undefined` | · (a note marks `{prev}`; semantics.md FLAG-3) |
+| E0421 | check | `{insn} needs {align}-byte alignment; {operand} is not known to have it` | · (semantics.md ALN-4) |
 
 ### 05xx Operations
 
@@ -281,6 +283,8 @@ Each row gives the code, the stage, the message template (with `{placeholders}` 
 | E0525 | check | `{op} needs a u8 destination, {dest} is {type}` | · |
 | E0526 | check | `the first operand of {op} must be a register` | · |
 | E0527 | check | `store to {name}, which is rodata` | · |
+| E0528 | check | `shift count {count} is not below {width}, the width of {type}` | · (semantics.md SH-3) |
+| E0529 | check | `{op} by the constant 0 always traps` | · (semantics.md DIV-5) |
 
 ### 06xx Constants, data, layouts
 
