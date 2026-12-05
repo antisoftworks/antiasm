@@ -1,0 +1,14 @@
+import $kernel32 "kernel32.dll" {
+	win64 $GetStdHandle(%which u32) ptr
+	win64 $WriteFile(%file ptr, %buf ptr, %len u32, %written ptr, %overlapped ptr) u32
+}
+
+const $STD_OUTPUT_HANDLE u32 0xFFFFFFF5
+rodata $hello "hello\n"
+
+fn $say_hello() u32 {
+	%written = slot u32
+	%h = call.win64 $kernel32.GetStdHandle($STD_OUTPUT_HANDLE)
+	%ok = call.win64 $kernel32.WriteFile(%h, $hello, len $hello, %written, nil)
+	ret %ok
+}

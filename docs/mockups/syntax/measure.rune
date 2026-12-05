@@ -1,0 +1,103 @@
+# Token counts of the three syntax mockups (AA-1.1), from the provider's own
+# usage, never estimated.
+#
+#   rune docs/mockups/syntax/measure.rune [MODEL...]     (from the repository's root)
+#
+# Each design's set is the six items in a/, b/ and c/. The whole set is the six
+# joined with a blank line between them: items 1 to 5 as one source file, then
+# item 6, the diagnostic as the tool prints it. Every text is sent once through
+# `claude -p` with no tools and a one-line system prompt. Its count is the input
+# the provider reports for the request (input, cache writes and cache reads
+# together) less the same request without the text. The request without the
+# text is sent twice, first and last, and the two must agree.
+#
+# The results go to tokens.json beside this script. Nothing is sent again while
+# the sets, this script and the models are unchanged (RUNE_FRESH=1 measures again).
+
+let dir = "docs/mockups/syntax"
+let out = join_path(dir, "tokens.json")
+let designs = ["a", "b", "c"]
+let items = ["1-sum", "2-layout", "3-win32", "4-l0", "5-contract", "6-diagnostic"]
+let ask = "Reply with the single word ok.\n\n"
+let models = len(args()) > 0 ? args() : ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+
+if !is_dir(dir) {
+	eprint("measure: run it from the repository's root ({dir} not found)")
+	exit(2)
+}
+
+fn item_text(design, item) {
+	return read_file(join_path(dir, design, item + ".txt"))
+}
+
+fn whole_text(design) {
+	return items.map(i => item_text(design, i)).join("\n")
+}
+
+# The input tokens the provider reports for one request.
+fn input_tokens(model, text) {
+	let r = $ claude -p --model {model} --system-prompt "Answer briefly." --tools "" --strict-mcp-config --setting-sources "" --exclude-dynamic-system-prompt-sections --output-format json with stdin: text, timeout: 3m
+	let reply = from_json(r.out)
+	if reply.is_error {
+		eprint("measure: {model} answered with an error: {reply.result}")
+		exit(1)
+	}
+	let u = reply.usage
+	return u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens
+}
+
+fn measure() {
+	var jobs = []
+	for m in models {
+		jobs.push({model: m, design: "", item: "base1", text: ask})
+		for d in designs {
+			jobs.push({model: m, design: d, item: "whole", text: ask + whole_text(d)})
+			for i in items {
+				jobs.push({model: m, design: d, item: i, text: ask + item_text(d, i)})
+			}
+		}
+		jobs.push({model: m, design: "", item: "base2", text: ask})
+	}
+	let counts = par(jobs, j => merge(j, {tokens: input_tokens(j.model, j.text)}), 6)
+
+	var result = {
+		task: "AA-1.1",
+		measured: date(nil, "%Y-%m-%d", true),
+		tool: ($ claude --version).out.trim(),
+		method: "claude -p, no tools, one-line system prompt; input + cache writes + cache reads of the request, less the same request without the text",
+		designs: {},
+		models: {},
+	}
+	for d in designs {
+		let w = whole_text(d)
+		result.designs[d] = {lines: len(w.lines()), characters: len(w), bytes: byte_len(w)}
+	}
+	for m in models {
+		let mine = counts.where(c => c.model == m)
+		let base1 = mine.where(c => c.item == "base1")[0].tokens
+		let base2 = mine.where(c => c.item == "base2")[0].tokens
+		if base1 != base2 {
+			eprint("measure: {m}: the request without a text gave {base1} and then {base2} tokens; measure again")
+			exit(1)
+		}
+		var per = {base: base1}
+		for d in designs {
+			var by_item = {}
+			for i in items {
+				by_item[i] = mine.where(c => c.design == d && c.item == i)[0].tokens - base1
+			}
+			per[d] = {whole: mine.where(c => c.design == d && c.item == "whole")[0].tokens - base1, items: by_item}
+		}
+		result.models[m] = per
+	}
+	write_file(out, to_json(result, 2) + "\n")
+}
+
+let inputs = designs.map(d => join_path(dir, d)) + [join_path(dir, "measure.rune")]
+make([out], inputs, models.join(","), measure)
+
+let r = from_json(read_file(out))
+for m in keys(r.models) {
+	let per = r.models[m]
+	print("{m}: whole set a {per.a.whole}, b {per.b.whole}, c {per.c.whole} tokens (request without text {per.base})")
+}

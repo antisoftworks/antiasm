@@ -1,0 +1,12 @@
+(import kernel32 "kernel32.dll"
+	(fn GetStdHandle win64 ((which u32)) (ptr))
+	(fn WriteFile win64 ((file ptr) (buf ptr) (len u32) (written ptr) (overlapped ptr)) (u32)))
+
+(const STD_OUTPUT_HANDLE u32 0xFFFFFFF5)
+(rodata hello "hello\n")
+
+(fn say_hello () ((ok u32))
+	(locals (h ptr) (written (slot u32)))
+	(call h kernel32.GetStdHandle STD_OUTPUT_HANDLE)
+	(call ok kernel32.WriteFile h (addr hello) (len hello) (addr written) nil)
+	(ret))

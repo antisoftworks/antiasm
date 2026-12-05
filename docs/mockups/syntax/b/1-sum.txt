@@ -1,0 +1,12 @@
+fn $sum_u32(%p ptr, %n u64) u32 {
+	jmp @head(0, 0)
+@head(%s u32, %i u64):
+	bge.u64 %i, %n, @done, @body
+@body:
+	%x = load.u32 [%p + %i*4]
+	%s1 = add.wrap.u32 %s, %x
+	%i1 = add.wrap.u64 %i, 1
+	jmp @head(%s1, %i1)
+@done:
+	ret %s
+}

@@ -1,0 +1,7 @@
+(declare dot_f32 ((a ptr) (b ptr) (n u64)) ((d f32))
+	(reads (a 0 (* n 4)) (b 0 (* n 4)))
+	(writes)
+	(align (a 32) (b 32))
+	(cpu avx2 fma)
+	(fp reassociate)
+	(clobber win64.volatile))

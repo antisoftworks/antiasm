@@ -1,0 +1,11 @@
+Buf :: layout #size 32 #align 8 {
+	data: ptr @0,
+	len: u64 @8,
+	cap: u64 @16,
+	flags: u32 @24,
+}
+
+buf_len :: fn(b: ptr) -> (n: u64) {
+	mov n, [b + Buf.len]
+	ret
+}
