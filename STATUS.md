@@ -35,3 +35,9 @@
 - tools/mirror.rune fetches a copy and never pushes. `rune tools/mirror_test.rune`: 5 of 5 pass on Windows x64. A mirror on the maintainer's git server runs it every 15 minutes.
 - Found: the review check passed twice on pull request 5 without posting a comment. The check now fails in that case.
 - Failing cases: none. Supported targets: none qualified yet. Next action: AA-0.9, then M1.
+
+## 2026-12-05: nightly builds (AA-0.9)
+
+- .github/workflows/nightly.yml: every day and by hand. It skips when main is the commit of the last nightly or CI has not passed on it; otherwise it builds `aasm` at `-o:speed`, runs `aasm test`, and only then replaces `aasm-windows-x64.zip` and `SHA256SUMS` in the `nightly` pre-release. The notes name the commit and say the build is unsigned.
+- `aasm test` on a `-o:speed` build: 17 of 17 pass on Windows x64.
+- Failing cases: none. Supported targets: none qualified yet. Next action: M1.
