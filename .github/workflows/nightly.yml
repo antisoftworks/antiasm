@@ -1,0 +1,179 @@
+name: Nightly
+
+# Publishes the `nightly` pre-release when main has changed since the last one
+# (docs/PLAN.md, DECISIONS.md D12). The commit of the last nightly is the
+# "Commit:" line of its notes, which is written last, so a publish that stopped
+# half way is done again on the next run.
+
+on:
+  schedule:
+    - cron: '23 2 * * *' # every day, UTC
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # CI's result
+    outputs:
+      sha: ${{ steps.compare.outputs.sha }}
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - name: Compare main with the last nightly
+        id: compare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          notes=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.tag_name == "nightly" and (.draft | not)) | .body')
+          last=$(sed -n 's/^Commit: \([0-9a-f]\{40\}\).*/\1/p' <<< "$notes")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" = "$last" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: main is still $sha, the commit of the last nightly." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Only a commit CI passed is published (D12): it checks more than the build below.
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$sha" \
+            --jq '.workflow_runs[0].conclusion // "none"')
+          if [ "$ci" != success ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: CI has not succeeded on $sha (${ci:-running})." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Building $sha (last nightly: ${last:-none})." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Builds and tests without write access. A failing step here stops the publish.
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+
+      - name: Cache the Odin archive
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/odin-*.zip
+          key: odin-windows-x64-${{ hashFiles('toolchain.lock') }}
+
+      # The same step as in ci.yml (DECISIONS.md D13).
+      - name: Fetch the locked Odin and check its SHA-256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = (Get-Content toolchain.lock -Raw | ConvertFrom-Json).platforms.'windows-amd64'
+          $archive = Join-Path $env:RUNNER_TEMP $pin.asset
+          if (-not (Test-Path $archive)) {
+            curl.exe --fail --location --silent --show-error --output $archive $pin.url
+            if ($LASTEXITCODE -ne 0) { throw "download failed: $($pin.url)" }
+          }
+          $got = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $pin.sha256) { throw "sha256 of $($pin.asset): expected $($pin.sha256), got $got" }
+          $root = Join-Path $env:LOCALAPPDATA 'antiasm\toolchain'
+          $dir = Join-Path $root (Split-Path $pin.exe)
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $dir "--strip-components=$($pin.strip)"
+          if ($LASTEXITCODE -ne 0) { throw "unpacking $archive failed" }
+          $odin = Join-Path $root $pin.exe
+          $got = (Get-FileHash $odin -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $pin.exe_sha256) { throw "sha256 of the compiler: expected $($pin.exe_sha256), got $got" }
+          "ODIN=$odin" >> $env:GITHUB_ENV
+
+      - name: Build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          & $env:ODIN build cmd/aasm -out:build/aasm.exe -o:speed -vet -strict-style
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test
+        run: build\aasm.exe version && build\aasm.exe test
+        shell: cmd
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/aasm.exe, LICENSE, README.md -DestinationPath dist/aasm-windows-x64.zip
+          $hash = (Get-FileHash dist/aasm-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/dist/SHA256SUMS", "$hash  aasm-windows-x64.zip`n")
+
+      - name: Hand the files to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Take the built files
+        uses: actions/download-artifact@v8
+        with:
+          name: nightly
+          path: dist
+
+      - name: Replace the nightly pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          printf '%s\n' \
+            'The newest build of main for Windows x64. It is replaced whenever main changes.' \
+            '' \
+            'Nightly builds are unsigned: Windows may warn before running them. Check the download against SHA256SUMS.' \
+            '' \
+            "Commit: $SHA" > notes.md
+
+          # An existing tag is moved to the commit being published.
+          move_tag() {
+            if gh api "repos/$GH_REPO/git/ref/tags/nightly" > /dev/null 2>&1; then
+              gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$SHA" -F force=true > /dev/null
+            fi
+          }
+
+          if gh release view nightly > /dev/null 2>&1; then
+            gh release upload nightly dist/aasm-windows-x64.zip dist/SHA256SUMS --clobber
+            gh release view nightly --json assets --jq '.assets[].name' | while read -r name; do
+              case "$name" in
+                aasm-windows-x64.zip | SHA256SUMS) ;;
+                *) gh release delete-asset nightly "$name" --yes ;;
+              esac
+            done
+            move_tag
+            gh release edit nightly --title "Nightly ${SHA:0:7}" --notes-file notes.md --prerelease --latest=false
+          else
+            move_tag
+            gh release create nightly dist/aasm-windows-x64.zip dist/SHA256SUMS \
+              --target "$SHA" --title "Nightly ${SHA:0:7}" --notes-file notes.md --prerelease --latest=false
+          fi
+          echo "Published the nightly of $SHA." >> "$GITHUB_STEP_SUMMARY"
