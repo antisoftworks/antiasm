@@ -40,4 +40,5 @@
 
 - .github/workflows/nightly.yml: every day and by hand. It skips when main is the commit of the last nightly or CI has not passed on it; otherwise it builds `aasm` at `-o:speed`, runs `aasm test`, and only then replaces `aasm-windows-x64.zip` and `SHA256SUMS` in the `nightly` pre-release. The notes name the commit and say the build is unsigned.
 - `aasm test` on a `-o:speed` build: 17 of 17 pass on Windows x64.
+- Seen on GitHub: with a failing fixture the build job failed at its tests and publish was skipped, with no release made (run 47539059456, on a temporary branch); the first run on main published the `nightly` pre-release of 44aa8b6 (run 47539367673) and the next one skipped (run 47539499531).
 - Failing cases: none. Supported targets: none qualified yet. Next action: M1.
