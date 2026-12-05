@@ -61,6 +61,10 @@ jobs:
             6. Tests: a behaviour change with no test that fails without it, a weakened test,
                or a fixed wait (sleep) instead of waiting for the event.
             7. Anything internal or secret: hostnames, keys, tokens, private paths, mail.
+            8. Slop, per docs/QUALITY.md: dead code, stubs, TODO or "for now" paths, copy-pasted
+               logic, swallowed errors, comments that restate the code, and every new
+               `// cover: off` marker whose reason is not one of the accepted ones. Changed code
+               in src/ or cmd/ without tests that cover all its lines and branches.
 
             Be short. No praise, no summary of what the change does.
 
