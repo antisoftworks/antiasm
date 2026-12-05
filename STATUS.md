@@ -28,3 +28,10 @@
 - `aasm test`: 17 of 17 pass on Windows x64 with Odin dev-2026-12, built at -o:minimal. cmd/aasm type-checks for linux_amd64, linux_arm64 and darwin_arm64.
 - CI: .github/workflows/ci.yml on windows-latest (DECISIONS.md D13).
 - Failing cases: none. Supported targets: none qualified yet. Next action: AA-0.6 and AA-0.9, then M1.
+
+## 2026-12-05: main protected and mirrored (AA-0.6)
+
+- main requires a pull request and the checks `windows-x64` and `review`, for administrators too; force pushes and deletion are refused. Read back with `gh api` (docs/repository.md).
+- tools/mirror.rune fetches a copy and never pushes. `rune tools/mirror_test.rune`: 5 of 5 pass on Windows x64. A mirror on the maintainer's git server runs it every 15 minutes.
+- Found: the review check passed twice on pull request 5 without posting a comment. The check now fails in that case.
+- Failing cases: none. Supported targets: none qualified yet. Next action: AA-0.9, then M1.
