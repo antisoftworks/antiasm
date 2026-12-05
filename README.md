@@ -34,6 +34,9 @@ AntiASM is a toolchain for assembly as an LLM would want it:
 | M9 | A whole real program written in AntiASM |
 | M10 | First release, Windows x64 |
 | M11–M13 | Linux x64, macOS ARM64, Linux ARM64 |
+| M14–M16 | Libraries: ready-made APIs for games and networking (Vulkan, SDL3, Box2D, QUIC and more), so a model reads a contract instead of a header |
+
+Nightly builds will appear under [Releases](https://github.com/antisoftworks/antiasm/releases) as soon as there is something to run. The library plan is in [docs/VENDOR.md](docs/VENDOR.md).
 
 The full plan is in [docs/PLAN.md](docs/PLAN.md). Why it looks the way it does is in [docs/REVIEW.md](docs/REVIEW.md), and the decisions are in [docs/DECISIONS.md](docs/DECISIONS.md). Evidence for each milestone goes into [STATUS.md](STATUS.md) as it lands.
 

@@ -40,6 +40,15 @@ Every milestone is a few small stories and ends in a show. A design stops at a p
 | M11 | Linux x64 | ELF writer, SysV ABI, native runs in WSL and on Linux |
 | M12 | macOS arm64 | AArch64 tables, encoder and decoder, Apple ABI, Mach-O writer with ad-hoc signing, native runs on the Mac |
 | M13 | Linux arm64 | AAPCS64 on ELF, native runs |
+| M14 | Library system | Design and tooling for core and vendor libraries (docs/VENDOR.md): package shape, the binding generator, `aasm lib add`, `aasm api` and the MCP lookups |
+| M15 | First game libraries | Win32 core, Vulkan from vk.xml, GameInput/XInput, XAudio2, SDL3, Box2D; a small game sample written in AntiASM |
+| M16 | First network libraries | Winsock2 with IOCP and Registered I/O, MsQuic, ENet; an echo server and client sample, measured |
+
+Libraries (M14 to M16) start only after M10: the assembler comes first, solid, optimized and LLM-friendly. Game and network libraries come first because they bring the most people.
+
+## Nightly builds
+
+From M0 on, a scheduled workflow publishes the `nightly` pre-release on GitHub whenever main has changed since the last one and CI is green. It rebuilds only then. It carries the binaries of every target qualified so far, a SHA256SUMS file and the commit it was built from, and it replaces the previous nightly's files. Nightlies are unsigned and say so. Tagged releases are signed.
 
 ## Measurement
 
