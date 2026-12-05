@@ -2,6 +2,8 @@
 
 Three different syntaxes for the language, written out for the same set, for the owner to pick one (D10). Nothing is built on the syntax before the pick. Grammar v0 (AA-1.2) is written for the one picked.
 
+**Picked: A · Lines** ([D14](../../DECISIONS.md)). The language is [docs/language.md](../../language.md). Its canonical form differs from the mockup in one place: piece 4 wrote `#cpu avx2` on the signature line, and `aasm fmt` puts each attribute on its own line. B and C are kept as the record of the choice.
+
 | Page | Idea |
 |---|---|
 | [a-lines.html](a-lines.html) | **A · Lines** (existing style): Odin's own shape around Intel-order lines, as Odin's asm procedures read today. |
