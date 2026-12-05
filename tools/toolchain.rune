@@ -1,0 +1,150 @@
+# The isolated Odin of this repository, pinned in toolchain.lock (docs/building.md).
+#
+#   rune tools/toolchain.rune [check]   the installed compiler matches the lock
+#   rune tools/toolchain.rune fetch     download, verify and unpack it, then check
+#   rune tools/toolchain.rune path      the compiler's path, for scripts
+#
+# --lock FILE and --root DIR override the lock and the toolchain folder
+# (the variable ANTIASM_TOOLCHAIN also sets the folder).
+
+fn default_root() {
+	let set = env("ANTIASM_TOOLCHAIN", "")
+	if set != "" { return set }
+	if platform() == "windows" { return join_path(env("LOCALAPPDATA"), "antiasm", "toolchain") }
+	if platform() == "macos" { return join_path(env("HOME"), "Library", "Application Support", "antiasm", "toolchain") }
+	var data = env("XDG_DATA_HOME", "")
+	if data == "" { data = join_path(env("HOME"), ".local", "share") }
+	return join_path(data, "antiasm", "toolchain")
+}
+
+# One spelling of a path, to compare and to cut prefixes from.
+fn plain(p) {
+	return p.replace("\\", "/").trim_end("/")
+}
+
+fn die(message) {
+	eprint("toolchain: " + message)
+	exit(1)
+}
+
+fn mismatch(what, expected, actual) {
+	return "{what}\n  expected: {expected}\n  actual:   {actual}"
+}
+
+# SHA-256 over "path hash" lines of every file of base and core, sorted by
+# the path from the compiler's folder, written with "/".
+fn core_digest(dir) {
+	let files = (glob(dir + "/base/**/*") + glob(dir + "/core/**/*")).where(f => !is_dir(f))
+	let paths = files.map(f => plain(f).slice(len(dir) + 1)).sort()
+	let sums = par(paths, p => "{p} {sha256_file(dir + "/" + p)}\n")
+	return {digest: sha256(sums.join("")), files: len(paths)}
+}
+
+fn run_odin(exe, what) {
+	let r = try $ {exe} {what} with env: {ODIN_ROOT: nil}, timeout: 60s
+	if !r.ok { die("`odin {what}` failed with code {r.code}: {r.err.trim()}") }
+	return r.out.trim()
+}
+
+# Every difference between the lock and what is installed; an empty list when it matches.
+fn differences(lock, entry, root) {
+	let exe = plain(join_path(root, entry.exe))
+	let dir = dirname(exe)
+	if !exists(exe) { return [mismatch("compiler", exe, "missing (run: rune tools/toolchain.rune fetch)")] }
+	var found = []
+	let exe_sum = sha256_file(exe)
+	if exe_sum != entry.exe_sha256 {
+		# An unknown program is not run.
+		return [mismatch("compiler sha256", entry.exe_sha256, exe_sum)]
+	}
+	# Odin prints the path it was run by first; the lock writes that as odin.exe or odin.
+	let said = basename(exe) + re_replace(run_odin(exe, "version"), r"^.*?(?= version )", "")
+	if said != entry.odin_version { found.push(mismatch("odin version", entry.odin_version, said)) }
+	let short = re_match(said, r":([0-9a-f]{7,40})$")
+	if short == nil || !lock.commit.starts_with(short[1]) {
+		found.push(mismatch("commit", lock.commit, short?.get(1, said) ?? said))
+	}
+	let home = plain(run_odin(exe, "root"))
+	if home.lower() != dir.lower() { found.push(mismatch("odin root (where core comes from)", dir, home)) }
+	let core = core_digest(dir)
+	if core.files != entry.core_files || core.digest != entry.core_sha256 {
+		found.push(mismatch("base and core", "{entry.core_files} files, {entry.core_sha256}", "{core.files} files, {core.digest}"))
+	}
+	return found
+}
+
+fn check(lock, entry, root) {
+	let found = differences(lock, entry, root)
+	if len(found) > 0 { die("does not match toolchain.lock\n" + found.join("\n")) }
+	print("toolchain: {lock.tag} ({lock.commit.slice(0, 7)}) matches toolchain.lock")
+}
+
+fn fetch(lock, entry, root) {
+	let exe = join_path(root, entry.exe)
+	let dir = dirname(exe)
+	if exists(exe) && len(differences(lock, entry, root)) == 0 {
+		print("toolchain: kept {dir}")
+		return
+	}
+	let archive = join_path(root, "download", entry.asset)
+	var got = archive
+	if !exists(archive) {
+		got = archive + ".part"
+		mkdir(dirname(archive))
+		let url = entry.url
+		$ curl --fail --location --silent --show-error --output {got} {url} with timeout: 30m
+	}
+	let sum = sha256_file(got)
+	if sum != entry.sha256 {
+		die("the archive is not the locked one: {got}\n" + mismatch("sha256", entry.sha256, sum))
+	}
+	if got != archive { rename(got, basename(archive)) }
+	# Unpacked beside its place and moved there whole.
+	let fresh_dir = dir + ".new"
+	if exists(fresh_dir) { remove_tree(fresh_dir) }
+	mkdir(fresh_dir)
+	# Windows' own tar reads zip; another tar found on PATH may not.
+	var tar = "tar"
+	if platform() == "windows" { tar = join_path(env("SystemRoot"), "System32", "tar.exe") }
+	let strip = "--strip-components={entry.strip}"
+	$ {tar} -xf {archive} -C {fresh_dir} {strip} with timeout: 15m
+	if exists(dir) { remove_tree(dir) }
+	rename(fresh_dir, basename(dir))
+	check(lock, entry, root)
+}
+
+var command = "check"
+var lock_path = join_path(dirname(script_path()), "..", "toolchain.lock")
+var root = default_root()
+let given = args()
+var i = 0
+while i < len(given) {
+	let a = given[i]
+	if a == "--lock" || a == "--root" {
+		if i + 1 >= len(given) { die("{a} needs a value") }
+		if a == "--lock" { lock_path = given[i + 1] } else { root = given[i + 1] }
+		i += 2
+		continue
+	}
+	if a != "check" && a != "fetch" && a != "path" { die("usage: rune tools/toolchain.rune [check|fetch|path] [--lock FILE] [--root DIR]") }
+	command = a
+	i += 1
+}
+
+let lock = from_json(read_file(lock_path))
+var machine = arch()
+if machine == "x64" { machine = "amd64" }
+var system = platform()
+if system == "macos" { system = "darwin" }
+let target = "{system}-{machine}"
+if !lock.platforms.has(target) { die("toolchain.lock has no compiler for {target}; it has: {keys(lock.platforms).join(", ")}") }
+let entry = lock.platforms[target]
+root = plain(root)
+
+if command == "fetch" {
+	fetch(lock, entry, root)
+} else if command == "path" {
+	print(plain(join_path(root, entry.exe)))
+} else {
+	check(lock, entry, root)
+}
