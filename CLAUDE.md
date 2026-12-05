@@ -8,4 +8,5 @@ Typed assembly toolchain for LLM-written programs, in Odin. Public repository: g
 - Work lands by pull request. CI (.github/workflows/ci.yml) and the Claude review (.github/workflows/claude-review.yml) must be green.
 - Main features: `aasm version` says the version and the toolchain pin; `aasm test [filter]` is the test runner (suites in src/testing, byte fixtures in tests/fixtures, ABI probes as `abi.`).
 - No outside code, libraries, assemblers or linkers. Development oracles only per D8.
+- Quality bar (D15, docs/QUALITY.md). No slop. Every change brings 100% line and branch coverage of what it adds or changes in src/ and cmd/, measured by `aasm cover`. An exclusion is a `// cover: off (REASON)` marker that the review checks. Every instruction form has a byte-exact fixture, every diagnostic code a test that triggers it, and every semantic rule, relocation type and ABI case a test. Note: `-debug` alone means `-o:none`, so always pass `-o:minimal` with it.
 - Scripts, if any are ever needed, are Rune. No Python, no heredocs, no sleeps.
