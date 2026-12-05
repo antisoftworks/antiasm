@@ -8,6 +8,8 @@
 - The checks `windows-x64` (CI) and `review` (the Claude review) must succeed.
 - Force pushes and deleting the branch are refused.
 
+The `review` check fails when the model ran and posted no comment. A pull request that changes the review workflow gets no model review (the action refuses a workflow that differs from `main`'s), so the maintainer reads it.
+
 No approving review is required: merging is the maintainer's act, after the review's findings are answered. The review does not run on pull requests from forks, and GitHub counts a skipped check as passed, so the maintainer reads those changes before merging.
 
 Read the protection back with:
