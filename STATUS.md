@@ -48,3 +48,11 @@
 - Three syntaxes written out for the same six pieces (sum loop, layout, Win32 import and call, L0 block with clobbers, contract, diagnostic): docs/mockups/syntax, pages a-lines.html (existing style), b-ssa.html and c-sexpr.html.
 - Tokens counted from provider usage with `rune docs/mockups/syntax/measure.rune` (tokens.json), the same on Opus 5.5, Sonnet 5.5 and Haiku 5.5: whole set A 1,095, B 1,023, C 1,038; source alone A 946, B 964, C 958.
 - Failing cases: none. Supported targets: none qualified yet. Next action: the owner's pick, then AA-1.2 for the syntax picked. Nothing is built on the syntax before it (D10).
+
+## 2026-12-05: grammar v0 (AA-1.2)
+
+- Mockup A, Lines, was picked at the gate (D14).
+- docs/language.md: EBNF for the lexical grammar, modules and `use`, typed virtual registers and slots, constants, data, layouts, imports, functions, contracts, bodies and labels, the L1 operations of M2 and M3 with their conditions, and x64 L0 blocks; the canonical layout of `aasm fmt` in 20 rules; the reserved and contextual words; what is not in v0.
+- 16 examples, each a whole file named as a fixture (`<!-- fixture: NAME -->`) for the parser (AA-2.2) and the formatter (AA-2.1), including a non-canonical input and its canonical output.
+- Not checked by a program yet: there is no parser before AA-2.1 and AA-2.2, whose done-when is that every example parses and formats to itself.
+- Failing cases: none. Supported targets: none qualified yet. Next action: AA-1.3 (diagnostics catalogue) and AA-1.4 (semantics notes).
