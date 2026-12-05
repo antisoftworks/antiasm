@@ -71,3 +71,9 @@
 - docs/diagnostics.md: four codes the rules need, E0420, E0421, E0528 and E0529.
 - Not checked by a program yet: there is no interpreter before AA-2.4.
 - Failing cases: none. Supported targets: none qualified yet. Next action: the M1 show.
+
+## 2026-12-05: a green review check means a review was posted (B583)
+
+- .github/review-check.jq holds the verdict, with 17 cases in `rune tools/review_check_test.rune`, passing on Windows, Linux and macOS (#14).
+- No model run (#16, run 47557378246): the first attempt failed, and the second passed after a review by hand of that commit. Before, such a run was green with no review (run 47538458138 on #5).
+- Not tried: a pull request from a fork.
