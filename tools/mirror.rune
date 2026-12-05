@@ -1,0 +1,50 @@
+# A read-only mirror of a repository: it fetches and never pushes (docs/repository.md).
+#
+#   rune tools/mirror.rune SOURCE-URL DIR
+#
+# DIR is a bare repository, made on the first run. Each run makes its branches
+# and tags equal to the source's. Pushes into it and out of it are refused.
+# A DIR that exists and is not a mirror of SOURCE-URL is refused untouched.
+
+# git's push URL of the mirror: no such transport, so a push cannot leave it.
+let no_push = "no-push://read-only-mirror"
+
+let hook = "#!/bin/sh\necho 'this is a read-only mirror: push to the source instead' >&2\nexit 1\n"
+
+fn die(message) {
+	eprint("mirror: " + message)
+	exit(1)
+}
+
+fn git(dir, list) {
+	let r = try $ git --git-dir {dir} {list} with timeout: 5m
+	if !r.ok { die("`git {list.join(" ")}` failed with code {r.code}: {r.err.trim()}") }
+	return r.out.trim()
+}
+
+if len(args()) != 2 {
+	eprint("usage: rune tools/mirror.rune SOURCE-URL DIR")
+	exit(2)
+}
+let source = args()[0]
+let dir = args()[1]
+
+if exists(dir) {
+	let r = try $ git --git-dir {dir} config --get remote.origin.url
+	if !r.ok || r.out.trim() != source { die("{dir} exists and is not a mirror of {source}") }
+} else {
+	let r = try $ git init --quiet --bare {dir}
+	if !r.ok { die("`git init` failed: {r.err.trim()}") }
+	git(dir, ["config", "remote.origin.url", source])
+}
+
+git(dir, ["config", "remote.origin.pushurl", no_push])
+let refuse = join_path(dir, "hooks", "pre-receive")
+mkdir(dirname(refuse))
+write_file(refuse, hook)
+chmod(refuse, "755")
+
+git(dir, ["fetch", "--quiet", "--prune", "--no-tags", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"])
+git(dir, ["symbolic-ref", "HEAD", "refs/heads/main"])
+let main = git(dir, ["rev-parse", "--short=12", "refs/heads/main"])
+print("mirror: {dir} is at main {main}")
