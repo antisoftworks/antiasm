@@ -1,0 +1,18 @@
+{
+  "tag": "dev-2026-12",
+  "commit": "709b1cf510c95f4890976aae2f57e06e2efde230",
+  "platforms": {
+    "windows-amd64": {
+      "asset": "odin-windows-amd64-dev-2026-12.zip",
+      "url": "https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-windows-amd64-dev-2026-12.zip",
+      "sha256": "d2eb99e47200927217e45a7be8de807178bf635111ff43041795290fa2ddaea8",
+      "strip": 1,
+      "exe": "odin-dev-2026-12/odin.exe",
+      "odin_version": "odin.exe version dev-2026-12-nightly:709b1cf",
+      "exe_sha256": "eeb5d026e126f8e210d0f67b8b318e6c9318b07b905392dddd84fcab5c64a0a0",
+      "core_files": 1749,
+      "core_sha256": "ffb5c87dbebc168daff1c6202d712d0de19c581f5dc159b1f16514bb7fc306be",
+      "date": "2026-12-05"
+    }
+  }
+}

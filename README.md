@@ -42,7 +42,7 @@ The full plan is in [docs/PLAN.md](docs/PLAN.md). Why it looks the way it does i
 
 ## Building
 
-AntiASM is written in [Odin](https://odin-lang.org). The exact compiler is pinned in `toolchain.lock`. Build instructions arrive with the first code in M0 and M2.
+AntiASM is written in [Odin](https://odin-lang.org). The exact compiler is pinned in `toolchain.lock`. How to fetch and check it: [docs/building.md](docs/building.md). Build instructions arrive with the first code in M0 and M2.
 
 ## Contributing
 

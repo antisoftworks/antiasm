@@ -1,0 +1,128 @@
+# Tests of tools/toolchain.rune, run the way it is used.
+#
+#   rune tools/toolchain_test.rune [FILTER]
+#
+# The cases that read the compiler need it installed (rune tools/toolchain.rune fetch).
+# No case downloads anything.
+
+let tool = join_path(dirname(script_path()), "toolchain.rune")
+let lock = from_json(read_file(join_path(dirname(script_path()), "..", "toolchain.lock")))
+let only = args().get(0, "")
+let work = temp_dir()
+defer { remove_tree(work) }
+
+var machine = arch()
+if machine == "x64" { machine = "amd64" }
+var system = platform()
+if system == "macos" { system = "darwin" }
+let target = "{system}-{machine}"
+
+# A copy of the lock with one field of this platform's entry changed.
+fn changed(field, value) {
+	var copy = from_json(to_json(lock))
+	copy.platforms[target][field] = value
+	let path = join_path(work, field + ".lock")
+	write_file(path, to_json(copy, 2))
+	return path
+}
+
+fn default_root() {
+	return ($ {rune_path()} {tool} path).out.trim().replace("\\", "/").replace("/" + lock.platforms[target].exe, "")
+}
+
+fn run(list) {
+	let r = try $ {rune_path()} {tool} {list} with timeout: 10m
+	return {code: r.code, said: r.out + r.err}
+}
+
+fn expect(r, code, parts) {
+	if r.code != code { fail "exit code: expected {code}, got {r.code}\n{r.said}" }
+	for part in parts {
+		if !r.said.contains(part) { fail "output lacks: {part}\n{r.said}" }
+	}
+}
+
+var ran = 0
+var failed = 0
+fn case(name, body) {
+	if only != "" && !name.contains(only) { return }
+	ran += 1
+	try {
+		body()
+		print("pass  " + name)
+	} catch e {
+		failed += 1
+		print("FAIL  " + name + ": " + e.msg)
+	}
+}
+
+let entry = lock.platforms[target]
+
+case("the installed compiler matches the lock", () => {
+	expect(run(["check"]), 0, ["matches toolchain.lock"])
+})
+
+case("a wrong version fails with expected and actual", () => {
+	let wrong = entry.odin_version.replace("dev-2026-12", "dev-2026-11")
+	let path = changed("odin_version", wrong)
+	expect(run(["check", "--lock", path]), 1, ["odin version", "expected: " + wrong, "actual:   " + entry.odin_version])
+})
+
+case("a compiler that is not the locked one fails and is not run", () => {
+	let zeros = "0".repeat(64)
+	let path = changed("exe_sha256", zeros)
+	let r = run(["check", "--lock", path])
+	expect(r, 1, ["compiler sha256", "expected: " + zeros, "actual:   " + entry.exe_sha256])
+	if r.said.contains("odin version") { fail "the compiler was asked its version\n" + r.said }
+})
+
+case("another core fails with expected and actual", () => {
+	let zeros = "0".repeat(64)
+	let path = changed("core_sha256", zeros)
+	expect(run(["check", "--lock", path]), 1, ["base and core", zeros, entry.core_sha256])
+})
+
+case("the core digest is over the files in path order", () => {
+	# A small tree whose order differs from folder-by-folder order, locked by hand.
+	let root = join_path(work, "order")
+	let exe = join_path(root, entry.exe)
+	let dir = dirname(exe)
+	mkdir(dir)
+	let installed = join_path(default_root(), entry.exe)
+	copy_file(installed, exe)
+	# The libraries the compiler loads from beside itself.
+	for lib in glob(dirname(installed).replace("\\", "/") + "/*.dll") { copy_file(lib, join_path(dir, basename(lib))) }
+	for p in ["base/b.odin", "core/a-b.odin", "core/a/z.odin", "core/a.odin", "core/B.odin"] {
+		mkdir(dirname(join_path(dir, p)))
+		write_file(join_path(dir, p), p)
+	}
+	let sorted = ["base/b.odin", "core/B.odin", "core/a-b.odin", "core/a.odin", "core/a/z.odin"]
+	let want = sha256(sorted.map(p => "{p} {sha256(p)}\n").join(""))
+	let r = run(["check", "--root", root])
+	expect(r, 1, ["base and core", "actual:   5 files, " + want])
+})
+
+case("a missing compiler fails and says how to get it", () => {
+	let empty = join_path(work, "empty")
+	mkdir(empty)
+	expect(run(["check", "--root", empty]), 1, ["missing", "toolchain.rune fetch"])
+})
+
+case("an archive with another hash is not unpacked", () => {
+	let root = join_path(work, "bad")
+	let archive = join_path(root, "download", entry.asset)
+	mkdir(dirname(archive))
+	write_file(archive, "not the archive")
+	expect(run(["fetch", "--root", root]), 1, ["expected: " + entry.sha256, "actual:   " + sha256("not the archive")])
+	if exists(dirname(join_path(root, entry.exe))) { fail "something was unpacked" }
+})
+
+case("path names the compiler under the given root", () => {
+	let r = run(["path", "--root", work])
+	expect(r, 0, [entry.exe])
+	if !r.said.replace("\\", "/").starts_with(work.replace("\\", "/")) { fail "not under the root: " + r.said }
+})
+
+if ran == 0 { fail "no case is named like: " + only }
+print("{ran - failed} of {ran} passed")
+if failed > 0 { exit(1) }
