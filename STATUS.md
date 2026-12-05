@@ -56,3 +56,10 @@
 - 16 examples, each a whole file named as a fixture (`<!-- fixture: NAME -->`) for the parser (AA-2.2) and the formatter (AA-2.1), including a non-canonical input and its canonical output.
 - Not checked by a program yet: there is no parser before AA-2.1 and AA-2.2, whose done-when is that every example parses and formats to itself.
 - Failing cases: none. Supported targets: none qualified yet. Next action: AA-1.3 (diagnostics catalogue) and AA-1.4 (semantics notes).
+
+## 2026-12-05: diagnostics catalogue v0 (AA-1.3)
+
+- docs/diagnostics.md: the parts of a diagnostic (code, severity, stage, span, message, args, fix, notes), spans in line, column and byte, fixes as exact edits marked certain or maybe, the text form of mockup A, the JSON Lines form with a summary line, the budget per diagnostic, the rule that nothing is shortened without a mark, order and recovery, exit codes, and 120 codes in 8 areas.
+- 3 examples named as fixtures (`diag-E0412`, `diag-E0513`, `diag-E0301`), source with its text and JSON output. Their spans and marks, and every template against the 80-byte budget, were counted once by hand-run throwaway checks, not kept; the checks that bind are the fixture test and the catalogue test that the document asks for with the checker (AA-2.x).
+- Not checked by a program yet: there is no checker before AA-2.x, which turns the examples into fixtures under tests/fixtures/diagnostics/.
+- Failing cases: none. Supported targets: none qualified yet. Next action: AA-1.4 (semantics notes).
