@@ -1,0 +1,7 @@
+#+build !windows, !amd64
+package testing
+
+// Native calls on this target come with its qualification.
+call_returning_u32 :: proc(code: []byte) -> (value: u32, ok: bool) {
+	return
+}

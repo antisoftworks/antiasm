@@ -1,5 +1,5 @@
 // The caller side of the ABI probes. It calls the callee DLL (built from
-// ../callee by tests/abi/run.rune) with asymmetric sentinels and checks what
+// ../callee by `aasm test abi`) with asymmetric sentinels and checks what
 // comes back. One table row per case; the exit code is 1 when any case fails.
 //
 //   caller [FILTER]   run only the cases whose name contains FILTER
@@ -10,7 +10,10 @@ import "core:os"
 import "core:strings"
 import s "../shared"
 
-foreign import callee "../build/callee.lib"
+// Where `aasm test abi` puts the import library; each build variant names its own.
+CALLEE_LIB :: #config(ABI_CALLEE_LIB, "../../../build/abi/minimal/callee.lib")
+
+foreign import callee { CALLEE_LIB }
 
 @(default_calling_convention = "c")
 foreign callee {
