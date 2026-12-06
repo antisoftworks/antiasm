@@ -8,8 +8,13 @@ divmod :: fn(a: u64) -> (q: u64, r: u64) {
 
 f :: fn(x: u64) -> (s: u64) [q: u32, n: u64] {
 	call (q, s), divmod(x)
-	call (n, missing), divmod(x)
 	call (n, ONE), divmod(x)
+	ret
+}
+
+// An unknown destination is E0301, and g is not checked further.
+g :: fn(x: u64) [n: u64] {
+	call (n, missing), divmod(x)
 	ret
 }
 

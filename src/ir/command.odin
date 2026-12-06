@@ -46,5 +46,9 @@ command :: proc(args: []string, errors: io.Writer, allocator: runtime.Allocator)
 	_, diagnostics := check(source)
 	if len(diagnostics) == 0 { return syntax.EXIT_OK }
 	syntax.render(report, file, source, diagnostics)
+	// E09xx: the tool could not do its work (docs/diagnostics.md, Order).
+	for d in diagnostics {
+		if strings.has_prefix(fmt.tprint(d.code), "E09") { return syntax.EXIT_TOOL }
+	}
 	return syntax.EXIT_ERRORS
 }

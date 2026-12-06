@@ -94,6 +94,7 @@ lower :: proc(file: syntax.File, source: string, allocator := context.allocator)
 	for &f, i in l.functions {
 		body(&l, &f, l.definitions[i])
 	}
+	hold_back(&l, file.decls)
 	constants := make([dynamic]Constant)
 	for c in l.constants {
 		if c.state == .Done { append(&constants, Constant{c.decl.name.text, c.type, c.bits, c.decl.name.span}) }
@@ -753,6 +754,36 @@ one_edit :: proc(a, b: string) -> bool {
 @(private)
 maybe_replace :: proc(span: Span, text: string) -> syntax.Fix {
 	return {false, syntax.edits({{span, text}})}
+}
+
+// A declaration with a resolve error is not checked (docs/diagnostics.md,
+// Order): resolve and check run together, line by line, so the check codes
+// of such a declaration are taken back here. Its function stays rejected.
+@(private)
+hold_back :: proc(l: ^Lowerer, decls: []syntax.Decl) {
+	resolved := make([]bool, len(decls))
+	for d in l.diagnostics {
+		if syntax.CATALOGUE[d.code].stage != .Resolve { continue }
+		for decl, i in decls {
+			resolved[i] ||= within(d.span, decl.span)
+		}
+	}
+	kept := 0
+	next: for d in l.diagnostics {
+		if syntax.CATALOGUE[d.code].stage == .Check {
+			for decl, i in decls {
+				if resolved[i] && within(d.span, decl.span) { continue next }
+			}
+		}
+		l.diagnostics[kept] = d
+		kept += 1
+	}
+	resize(&l.diagnostics, kept)
+}
+
+@(private)
+within :: proc(inner, outer: Span) -> bool {
+	return inner.start >= outer.start && inner.end <= outer.end
 }
 
 // E0905: what the tree holds past the IR's slice (ir.odin).

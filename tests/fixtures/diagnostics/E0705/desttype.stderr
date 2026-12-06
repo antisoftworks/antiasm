@@ -1,9 +1,9 @@
 desttype.aasm:10:8: error E0705: result 1 of divmod is u64; destination q is u32
 10 |     call (q, s), divmod(x)
    |           ^
-desttype.aasm:11:11: error E0301: unknown name missing
-11 |     call (n, missing), divmod(x)
-   |              ^^^^^^^
-desttype.aasm:12:11: error E0505: the destination of call must be a register
-12 |     call (n, ONE), divmod(x)
+desttype.aasm:11:11: error E0505: the destination of call must be a register
+11 |     call (n, ONE), divmod(x)
    |              ^^^
+desttype.aasm:17:11: error E0301: unknown name missing
+17 |     call (n, missing), divmod(x)
+   |              ^^^^^^^

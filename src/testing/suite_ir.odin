@@ -54,7 +54,8 @@ test_diagnostic_cases :: proc(t: ^T) {
 		want, ok := read_file(t, "tests", "fixtures", "diagnostics", code, strings.concatenate({name, ".stderr"}, context.temp_allocator))
 		if !ok { continue }
 		result := aasm_in(t, folder, "check", entry.name)
-		expect(t, result.code == syntax.EXIT_ERRORS && result.output == want, "%s: exit %d, standard error:\n%s", entry.name, result.code, result.output)
+		exit := syntax.EXIT_TOOL if strings.contains(want, " error E09") else syntax.EXIT_ERRORS
+		expect(t, result.code == exit && result.output == want, "%s: exit %d (want %d), standard error:\n%s", entry.name, result.code, exit, result.output)
 		given ||= strings.contains(want, fmt.tprintf(" error %s: ", code))
 	}
 	expect(t, given, "no case in %s gives %s", folder, code)
@@ -149,7 +150,8 @@ block :: proc(text, fence: string) -> string {
 }
 
 // aasm check: a clean file says nothing, a syntax error stops before resolve,
-// and a wrong command line or a file that cannot be read exits 2.
+// and a construct this aasm cannot do yet (E0905), a wrong command line or a
+// file that cannot be read exits 2.
 @(private = "file")
 test_ir_cli :: proc(t: ^T) {
 	if !needs_processes(t) { return }
@@ -158,6 +160,7 @@ test_ir_cli :: proc(t: ^T) {
 	expect(t, clean.code == syntax.EXIT_OK && clean.output == "", "a clean file: exit %d\n%s", clean.code, clean.output)
 	syntactic := aasm_in(t, folder, "check", "../syntax/errors/e0204.aasm")
 	exits(t, syntactic, syntax.EXIT_ERRORS, " error E0204: ")
+	exits(t, aasm_in(t, folder, "check", "../diagnostics/E0905/declarations.aasm"), syntax.EXIT_TOOL, " error E0905: ")
 	exits(t, aasm(t, "check"), syntax.EXIT_TOOL, "aasm check takes one file")
 	exits(t, aasm(t, "check", "--json", "x.aasm"), syntax.EXIT_TOOL, "aasm check takes one file")
 	exits(t, aasm_in(t, folder, "check", "missing.aasm"), syntax.EXIT_TOOL, "missing.aasm:1:1: error E0901: cannot read missing.aasm")
