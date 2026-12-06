@@ -1,0 +1,247 @@
+# ADD, Add: Intel SDM vol. 2, ADD. Each section is one row of its table,
+# named by the Instruction column; every register of each register operand
+# appears in it. In MI forms ModRM.reg holds the digit, /0 (2.1.5); an imm8
+# is sign-extended to the operation's width.
+
+## ADD r/m16, imm8
+66 83 C0 00         # add ax, 0
+66 83 C1 01         # add cx, 1
+66 83 C2 FF         # add dx, -1
+66 83 C3 7F         # add bx, 127
+66 83 C4 80         # add sp, 0xFF80   # the 16 bits of -128
+66 83 C5 02         # add bp, 2
+66 83 C6 FE         # add si, -2
+66 83 C7 55         # add di, 0x55
+66 41 83 C0 2A      # add r8w, 0x2A
+66 41 83 C1 64      # add r9w, 100
+66 41 83 C2 9C      # add r10w, -100
+66 41 83 C3 40      # add r11w, 64
+66 41 83 C4 C0      # add r12w, -64
+66 41 83 C5 10      # add r13w, 16
+66 41 83 C6 F0      # add r14w, -16
+66 41 83 C7 08      # add r15w, 8
+
+## ADD r/m32, imm8
+83 C0 00            # add eax, 0
+83 C1 01            # add ecx, 1
+83 C2 FF            # add edx, -1
+83 C3 7F            # add ebx, 127
+83 C4 80            # add esp, 0xFFFFFF80   # the 32 bits of -128
+83 C5 02            # add ebp, 2
+83 C6 FE            # add esi, -2
+83 C7 55            # add edi, 0x55
+41 83 C0 2A         # add r8d, 0x2A
+41 83 C1 64         # add r9d, 100
+41 83 C2 9C         # add r10d, -100
+41 83 C3 40         # add r11d, 64
+41 83 C4 C0         # add r12d, -64
+41 83 C5 10         # add r13d, 16
+41 83 C6 F0         # add r14d, -16
+41 83 C7 08         # add r15d, 8
+
+## ADD r/m64, imm8
+48 83 C0 00         # add rax, 0
+48 83 C1 01         # add rcx, 1
+48 83 C2 FF         # add rdx, -1
+48 83 C3 7F         # add rbx, 127
+48 83 C4 80         # add rsp, -128
+48 83 C5 02         # add rbp, 2
+48 83 C6 FE         # add rsi, -2
+48 83 C7 55         # add rdi, 0x55
+49 83 C0 2A         # add r8, 0x2A
+49 83 C1 64         # add r9, 100
+49 83 C2 9C         # add r10, -100
+49 83 C3 40         # add r11, 64
+49 83 C4 C0         # add r12, -64
+49 83 C5 10         # add r13, 16
+49 83 C6 F0         # add r14, -16
+49 83 C7 08         # add r15, 8
+
+## ADD AL, imm8
+04 00               # add al, 0
+04 7F               # add al, 127
+04 80               # add al, 128
+04 FF               # add al, -1
+04 FF               # add al, 255
+
+## ADD AX, imm16
+66 05 00 00         # add ax, 0
+66 05 FF 7F         # add ax, 32767
+66 05 00 80         # add ax, -32768
+66 05 FF FF         # add ax, 65535
+
+## ADD EAX, imm32
+05 00 00 00 00      # add eax, 0
+05 FF FF FF 7F      # add eax, 0x7FFFFFFF
+05 00 00 00 80      # add eax, 0x80000000
+05 FF FF FF FF      # add eax, -1
+
+## ADD RAX, imm32
+48 05 00 00 00 00   # add rax, 0
+48 05 FF FF FF 7F   # add rax, 0x7FFFFFFF
+48 05 00 00 00 80   # add rax, -0x80000000
+48 05 FF FF FF FF   # add rax, -1
+
+## ADD r/m8, imm8
+80 C0 00            # add al, 0
+80 C1 01            # add cl, 1
+80 C2 FF            # add dl, -1
+80 C3 7F            # add bl, 127
+40 80 C4 80         # add spl, -128
+40 80 C5 02         # add bpl, 2
+40 80 C6 FE         # add sil, -2
+40 80 C7 55         # add dil, 0x55
+41 80 C0 2A         # add r8b, 0x2A
+41 80 C1 64         # add r9b, 100
+41 80 C2 9C         # add r10b, -100
+41 80 C3 40         # add r11b, 64
+41 80 C4 C0         # add r12b, -64
+41 80 C5 10         # add r13b, 16
+41 80 C6 F0         # add r14b, -16
+41 80 C7 08         # add r15b, 8
+80 C4 FF            # add ah, 255
+80 C5 80            # add ch, 128
+80 C6 AA            # add dh, 0xAA
+80 C7 C8            # add bh, 200
+
+## ADD r/m16, imm16
+66 81 C0 00 00         # add ax, 0
+66 81 C1 01 00         # add cx, 1
+66 81 C2 FF FF         # add dx, -1
+66 81 C3 FF 7F         # add bx, 32767
+66 81 C4 00 80         # add sp, -32768
+66 81 C5 FF FF         # add bp, 65535
+66 81 C6 34 12         # add si, 0x1234
+66 81 C7 00 80         # add di, 0x8000
+66 41 81 C0 80 00      # add r8w, 128
+66 41 81 C1 7F FF      # add r9w, -129
+66 41 81 C2 FF 00      # add r10w, 255
+66 41 81 C3 00 01      # add r11w, 256
+66 41 81 C4 00 7F      # add r12w, 0x7F00
+66 41 81 C5 CD AB      # add r13w, 0xABCD
+66 41 81 C6 FE FF      # add r14w, -2
+66 41 81 C7 FF 00      # add r15w, 0x00FF
+
+## ADD r/m32, imm32
+81 C0 00 00 00 00      # add eax, 0
+81 C1 01 00 00 00      # add ecx, 1
+81 C2 FF FF FF FF      # add edx, -1
+81 C3 FF FF FF 7F      # add ebx, 0x7FFFFFFF
+81 C4 00 00 00 80      # add esp, -0x80000000
+81 C5 FF FF FF FF      # add ebp, 0xFFFFFFFF
+81 C6 78 56 34 12      # add esi, 0x12345678
+81 C7 00 00 00 80      # add edi, 0x80000000
+41 81 C0 80 00 00 00   # add r8d, 128
+41 81 C1 7F FF FF FF   # add r9d, -129
+41 81 C2 00 01 00 00   # add r10d, 0x100
+41 81 C3 00 00 01 00   # add r11d, 0x10000
+41 81 C4 EF BE AD DE   # add r12d, 0xDEADBEEF
+41 81 C5 FE FF FF FF   # add r13d, -2
+41 81 C6 7F 00 00 00   # add r14d, 0x7F
+41 81 C7 04 03 02 01   # add r15d, 0x01020304
+
+## ADD r/m64, imm32
+48 81 C0 00 00 00 00   # add rax, 0
+48 81 C1 01 00 00 00   # add rcx, 1
+48 81 C2 FF FF FF FF   # add rdx, -1
+48 81 C3 FF FF FF 7F   # add rbx, 0x7FFFFFFF
+48 81 C4 00 00 00 80   # add rsp, -0x80000000
+48 81 C5 02 00 00 00   # add rbp, 2
+48 81 C6 FE FF FF FF   # add rsi, -2
+48 81 C7 78 56 34 12   # add rdi, 0x12345678
+49 81 C0 80 00 00 00   # add r8, 128
+49 81 C1 7F FF FF FF   # add r9, -129
+49 81 C2 00 01 00 00   # add r10, 0x100
+49 81 C3 00 00 01 00   # add r11, 0x10000
+49 81 C4 88 A9 CB ED   # add r12, -0x12345678
+49 81 C5 7F 00 00 00   # add r13, 0x7F
+49 81 C6 01 00 00 80   # add r14, -0x7FFFFFFF
+49 81 C7 04 03 02 01   # add r15, 0x01020304
+
+## ADD r/m8, r8
+44 00 F8      # add al, r15b
+44 00 F1      # add cl, r14b
+44 00 EA      # add dl, r13b
+44 00 E3      # add bl, r12b
+44 00 DC      # add spl, r11b
+44 00 D5      # add bpl, r10b
+44 00 CE      # add sil, r9b
+44 00 C7      # add dil, r8b
+41 00 F8      # add r8b, dil
+41 00 F1      # add r9b, sil
+41 00 EA      # add r10b, bpl
+41 00 E3      # add r11b, spl
+41 00 DC      # add r12b, bl
+41 00 D5      # add r13b, dl
+41 00 CE      # add r14b, cl
+41 00 C7      # add r15b, al
+00 C8         # add al, cl
+45 00 C8      # add r8b, r9b
+40 00 C4      # add spl, al
+40 00 F8      # add al, dil
+40 00 EE      # add sil, bpl
+00 C4         # add ah, al
+00 F8         # add al, bh
+00 F5         # add ch, dh
+00 E7         # add bh, ah
+00 EE         # add dh, ch
+
+## ADD r/m16, r16
+66 44 01 F8   # add ax, r15w
+66 44 01 F1   # add cx, r14w
+66 44 01 EA   # add dx, r13w
+66 44 01 E3   # add bx, r12w
+66 44 01 DC   # add sp, r11w
+66 44 01 D5   # add bp, r10w
+66 44 01 CE   # add si, r9w
+66 44 01 C7   # add di, r8w
+66 41 01 F8   # add r8w, di
+66 41 01 F1   # add r9w, si
+66 41 01 EA   # add r10w, bp
+66 41 01 E3   # add r11w, sp
+66 41 01 DC   # add r12w, bx
+66 41 01 D5   # add r13w, dx
+66 41 01 CE   # add r14w, cx
+66 41 01 C7   # add r15w, ax
+66 01 C8      # add ax, cx
+66 45 01 C8   # add r8w, r9w
+
+## ADD r/m32, r32
+44 01 F8      # add eax, r15d
+44 01 F1      # add ecx, r14d
+44 01 EA      # add edx, r13d
+44 01 E3      # add ebx, r12d
+44 01 DC      # add esp, r11d
+44 01 D5      # add ebp, r10d
+44 01 CE      # add esi, r9d
+44 01 C7      # add edi, r8d
+41 01 F8      # add r8d, edi
+41 01 F1      # add r9d, esi
+41 01 EA      # add r10d, ebp
+41 01 E3      # add r11d, esp
+41 01 DC      # add r12d, ebx
+41 01 D5      # add r13d, edx
+41 01 CE      # add r14d, ecx
+41 01 C7      # add r15d, eax
+01 C8         # add eax, ecx
+45 01 C8      # add r8d, r9d
+
+## ADD r/m64, r64
+4C 01 F8      # add rax, r15
+4C 01 F1      # add rcx, r14
+4C 01 EA      # add rdx, r13
+4C 01 E3      # add rbx, r12
+4C 01 DC      # add rsp, r11
+4C 01 D5      # add rbp, r10
+4C 01 CE      # add rsi, r9
+4C 01 C7      # add rdi, r8
+49 01 F8      # add r8, rdi
+49 01 F1      # add r9, rsi
+49 01 EA      # add r10, rbp
+49 01 E3      # add r11, rsp
+49 01 DC      # add r12, rbx
+49 01 D5      # add r13, rdx
+49 01 CE      # add r14, rcx
+49 01 C7      # add r15, rax
+48 01 C8      # add rax, rcx
+4D 01 C8      # add r8, r9

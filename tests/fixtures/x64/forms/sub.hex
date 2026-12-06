@@ -1,0 +1,247 @@
+# SUB, Subtract: Intel SDM vol. 2, SUB. Each section is one row of its table,
+# named by the Instruction column; every register of each register operand
+# appears in it. In MI forms ModRM.reg holds the digit, /5 (2.1.5); an imm8
+# is sign-extended to the operation's width.
+
+## SUB r/m16, imm8
+66 83 E8 00         # sub ax, 0
+66 83 E9 01         # sub cx, 1
+66 83 EA FF         # sub dx, -1
+66 83 EB 7F         # sub bx, 127
+66 83 EC 80         # sub sp, 0xFF80   # the 16 bits of -128
+66 83 ED 02         # sub bp, 2
+66 83 EE FE         # sub si, -2
+66 83 EF 55         # sub di, 0x55
+66 41 83 E8 2A      # sub r8w, 0x2A
+66 41 83 E9 64      # sub r9w, 100
+66 41 83 EA 9C      # sub r10w, -100
+66 41 83 EB 40      # sub r11w, 64
+66 41 83 EC C0      # sub r12w, -64
+66 41 83 ED 10      # sub r13w, 16
+66 41 83 EE F0      # sub r14w, -16
+66 41 83 EF 08      # sub r15w, 8
+
+## SUB r/m32, imm8
+83 E8 00            # sub eax, 0
+83 E9 01            # sub ecx, 1
+83 EA FF            # sub edx, -1
+83 EB 7F            # sub ebx, 127
+83 EC 80            # sub esp, 0xFFFFFF80   # the 32 bits of -128
+83 ED 02            # sub ebp, 2
+83 EE FE            # sub esi, -2
+83 EF 55            # sub edi, 0x55
+41 83 E8 2A         # sub r8d, 0x2A
+41 83 E9 64         # sub r9d, 100
+41 83 EA 9C         # sub r10d, -100
+41 83 EB 40         # sub r11d, 64
+41 83 EC C0         # sub r12d, -64
+41 83 ED 10         # sub r13d, 16
+41 83 EE F0         # sub r14d, -16
+41 83 EF 08         # sub r15d, 8
+
+## SUB r/m64, imm8
+48 83 E8 00         # sub rax, 0
+48 83 E9 01         # sub rcx, 1
+48 83 EA FF         # sub rdx, -1
+48 83 EB 7F         # sub rbx, 127
+48 83 EC 80         # sub rsp, -128
+48 83 ED 02         # sub rbp, 2
+48 83 EE FE         # sub rsi, -2
+48 83 EF 55         # sub rdi, 0x55
+49 83 E8 2A         # sub r8, 0x2A
+49 83 E9 64         # sub r9, 100
+49 83 EA 9C         # sub r10, -100
+49 83 EB 40         # sub r11, 64
+49 83 EC C0         # sub r12, -64
+49 83 ED 10         # sub r13, 16
+49 83 EE F0         # sub r14, -16
+49 83 EF 08         # sub r15, 8
+
+## SUB AL, imm8
+2C 00               # sub al, 0
+2C 7F               # sub al, 127
+2C 80               # sub al, 128
+2C FF               # sub al, -1
+2C FF               # sub al, 255
+
+## SUB AX, imm16
+66 2D 00 00         # sub ax, 0
+66 2D FF 7F         # sub ax, 32767
+66 2D 00 80         # sub ax, -32768
+66 2D FF FF         # sub ax, 65535
+
+## SUB EAX, imm32
+2D 00 00 00 00      # sub eax, 0
+2D FF FF FF 7F      # sub eax, 0x7FFFFFFF
+2D 00 00 00 80      # sub eax, 0x80000000
+2D FF FF FF FF      # sub eax, -1
+
+## SUB RAX, imm32
+48 2D 00 00 00 00   # sub rax, 0
+48 2D FF FF FF 7F   # sub rax, 0x7FFFFFFF
+48 2D 00 00 00 80   # sub rax, -0x80000000
+48 2D FF FF FF FF   # sub rax, -1
+
+## SUB r/m8, imm8
+80 E8 00            # sub al, 0
+80 E9 01            # sub cl, 1
+80 EA FF            # sub dl, -1
+80 EB 7F            # sub bl, 127
+40 80 EC 80         # sub spl, -128
+40 80 ED 02         # sub bpl, 2
+40 80 EE FE         # sub sil, -2
+40 80 EF 55         # sub dil, 0x55
+41 80 E8 2A         # sub r8b, 0x2A
+41 80 E9 64         # sub r9b, 100
+41 80 EA 9C         # sub r10b, -100
+41 80 EB 40         # sub r11b, 64
+41 80 EC C0         # sub r12b, -64
+41 80 ED 10         # sub r13b, 16
+41 80 EE F0         # sub r14b, -16
+41 80 EF 08         # sub r15b, 8
+80 EC FF            # sub ah, 255
+80 ED 80            # sub ch, 128
+80 EE AA            # sub dh, 0xAA
+80 EF C8            # sub bh, 200
+
+## SUB r/m16, imm16
+66 81 E8 00 00         # sub ax, 0
+66 81 E9 01 00         # sub cx, 1
+66 81 EA FF FF         # sub dx, -1
+66 81 EB FF 7F         # sub bx, 32767
+66 81 EC 00 80         # sub sp, -32768
+66 81 ED FF FF         # sub bp, 65535
+66 81 EE 34 12         # sub si, 0x1234
+66 81 EF 00 80         # sub di, 0x8000
+66 41 81 E8 80 00      # sub r8w, 128
+66 41 81 E9 7F FF      # sub r9w, -129
+66 41 81 EA FF 00      # sub r10w, 255
+66 41 81 EB 00 01      # sub r11w, 256
+66 41 81 EC 00 7F      # sub r12w, 0x7F00
+66 41 81 ED CD AB      # sub r13w, 0xABCD
+66 41 81 EE FE FF      # sub r14w, -2
+66 41 81 EF FF 00      # sub r15w, 0x00FF
+
+## SUB r/m32, imm32
+81 E8 00 00 00 00      # sub eax, 0
+81 E9 01 00 00 00      # sub ecx, 1
+81 EA FF FF FF FF      # sub edx, -1
+81 EB FF FF FF 7F      # sub ebx, 0x7FFFFFFF
+81 EC 00 00 00 80      # sub esp, -0x80000000
+81 ED FF FF FF FF      # sub ebp, 0xFFFFFFFF
+81 EE 78 56 34 12      # sub esi, 0x12345678
+81 EF 00 00 00 80      # sub edi, 0x80000000
+41 81 E8 80 00 00 00   # sub r8d, 128
+41 81 E9 7F FF FF FF   # sub r9d, -129
+41 81 EA 00 01 00 00   # sub r10d, 0x100
+41 81 EB 00 00 01 00   # sub r11d, 0x10000
+41 81 EC EF BE AD DE   # sub r12d, 0xDEADBEEF
+41 81 ED FE FF FF FF   # sub r13d, -2
+41 81 EE 7F 00 00 00   # sub r14d, 0x7F
+41 81 EF 04 03 02 01   # sub r15d, 0x01020304
+
+## SUB r/m64, imm32
+48 81 E8 00 00 00 00   # sub rax, 0
+48 81 E9 01 00 00 00   # sub rcx, 1
+48 81 EA FF FF FF FF   # sub rdx, -1
+48 81 EB FF FF FF 7F   # sub rbx, 0x7FFFFFFF
+48 81 EC 00 00 00 80   # sub rsp, -0x80000000
+48 81 ED 02 00 00 00   # sub rbp, 2
+48 81 EE FE FF FF FF   # sub rsi, -2
+48 81 EF 78 56 34 12   # sub rdi, 0x12345678
+49 81 E8 80 00 00 00   # sub r8, 128
+49 81 E9 7F FF FF FF   # sub r9, -129
+49 81 EA 00 01 00 00   # sub r10, 0x100
+49 81 EB 00 00 01 00   # sub r11, 0x10000
+49 81 EC 88 A9 CB ED   # sub r12, -0x12345678
+49 81 ED 7F 00 00 00   # sub r13, 0x7F
+49 81 EE 01 00 00 80   # sub r14, -0x7FFFFFFF
+49 81 EF 04 03 02 01   # sub r15, 0x01020304
+
+## SUB r/m8, r8
+44 28 F8      # sub al, r15b
+44 28 F1      # sub cl, r14b
+44 28 EA      # sub dl, r13b
+44 28 E3      # sub bl, r12b
+44 28 DC      # sub spl, r11b
+44 28 D5      # sub bpl, r10b
+44 28 CE      # sub sil, r9b
+44 28 C7      # sub dil, r8b
+41 28 F8      # sub r8b, dil
+41 28 F1      # sub r9b, sil
+41 28 EA      # sub r10b, bpl
+41 28 E3      # sub r11b, spl
+41 28 DC      # sub r12b, bl
+41 28 D5      # sub r13b, dl
+41 28 CE      # sub r14b, cl
+41 28 C7      # sub r15b, al
+28 C8         # sub al, cl
+45 28 C8      # sub r8b, r9b
+40 28 C4      # sub spl, al
+40 28 F8      # sub al, dil
+40 28 EE      # sub sil, bpl
+28 C4         # sub ah, al
+28 F8         # sub al, bh
+28 F5         # sub ch, dh
+28 E7         # sub bh, ah
+28 EE         # sub dh, ch
+
+## SUB r/m16, r16
+66 44 29 F8   # sub ax, r15w
+66 44 29 F1   # sub cx, r14w
+66 44 29 EA   # sub dx, r13w
+66 44 29 E3   # sub bx, r12w
+66 44 29 DC   # sub sp, r11w
+66 44 29 D5   # sub bp, r10w
+66 44 29 CE   # sub si, r9w
+66 44 29 C7   # sub di, r8w
+66 41 29 F8   # sub r8w, di
+66 41 29 F1   # sub r9w, si
+66 41 29 EA   # sub r10w, bp
+66 41 29 E3   # sub r11w, sp
+66 41 29 DC   # sub r12w, bx
+66 41 29 D5   # sub r13w, dx
+66 41 29 CE   # sub r14w, cx
+66 41 29 C7   # sub r15w, ax
+66 29 C8      # sub ax, cx
+66 45 29 C8   # sub r8w, r9w
+
+## SUB r/m32, r32
+44 29 F8      # sub eax, r15d
+44 29 F1      # sub ecx, r14d
+44 29 EA      # sub edx, r13d
+44 29 E3      # sub ebx, r12d
+44 29 DC      # sub esp, r11d
+44 29 D5      # sub ebp, r10d
+44 29 CE      # sub esi, r9d
+44 29 C7      # sub edi, r8d
+41 29 F8      # sub r8d, edi
+41 29 F1      # sub r9d, esi
+41 29 EA      # sub r10d, ebp
+41 29 E3      # sub r11d, esp
+41 29 DC      # sub r12d, ebx
+41 29 D5      # sub r13d, edx
+41 29 CE      # sub r14d, ecx
+41 29 C7      # sub r15d, eax
+29 C8         # sub eax, ecx
+45 29 C8      # sub r8d, r9d
+
+## SUB r/m64, r64
+4C 29 F8      # sub rax, r15
+4C 29 F1      # sub rcx, r14
+4C 29 EA      # sub rdx, r13
+4C 29 E3      # sub rbx, r12
+4C 29 DC      # sub rsp, r11
+4C 29 D5      # sub rbp, r10
+4C 29 CE      # sub rsi, r9
+4C 29 C7      # sub rdi, r8
+49 29 F8      # sub r8, rdi
+49 29 F1      # sub r9, rsi
+49 29 EA      # sub r10, rbp
+49 29 E3      # sub r11, rsp
+49 29 DC      # sub r12, rbx
+49 29 D5      # sub r13, rdx
+49 29 CE      # sub r14, rcx
+49 29 C7      # sub r15, rax
+48 29 C8      # sub rax, rcx
+4D 29 C8      # sub r8, r9

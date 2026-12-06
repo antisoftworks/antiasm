@@ -1,0 +1,188 @@
+# MOV, Move: Intel SDM vol. 2, MOV. Each section is one row of its table,
+# named by the Instruction column; every register of each register operand
+# appears in it. REX is 0100WRXB: R extends ModRM.reg, B ModRM.rm or the
+# opcode's register (2.2.1.2); 66 is the operand-size prefix and comes before
+# REX (2.1.1). ModRM 11 reg rm names two registers (2.1.5, table 2-2).
+
+## MOV r/m8, r8
+44 88 F8      # mov al, r15b
+44 88 F1      # mov cl, r14b
+44 88 EA      # mov dl, r13b
+44 88 E3      # mov bl, r12b
+44 88 DC      # mov spl, r11b
+44 88 D5      # mov bpl, r10b
+44 88 CE      # mov sil, r9b
+44 88 C7      # mov dil, r8b
+41 88 F8      # mov r8b, dil
+41 88 F1      # mov r9b, sil
+41 88 EA      # mov r10b, bpl
+41 88 E3      # mov r11b, spl
+41 88 DC      # mov r12b, bl
+41 88 D5      # mov r13b, dl
+41 88 CE      # mov r14b, cl
+41 88 C7      # mov r15b, al
+88 C8         # mov al, cl     # no REX
+45 88 C8      # mov r8b, r9b   # REX.R and REX.B
+40 88 C4      # mov spl, al    # an empty REX: 4 is SPL, not AH
+40 88 F8      # mov al, dil
+40 88 EE      # mov sil, bpl
+88 C4         # mov ah, al     # no REX: 4 is AH
+88 F8         # mov al, bh
+88 F5         # mov ch, dh
+88 E7         # mov bh, ah
+88 EE         # mov dh, ch
+
+## MOV r/m16, r16
+66 44 89 F8   # mov ax, r15w
+66 44 89 F1   # mov cx, r14w
+66 44 89 EA   # mov dx, r13w
+66 44 89 E3   # mov bx, r12w
+66 44 89 DC   # mov sp, r11w
+66 44 89 D5   # mov bp, r10w
+66 44 89 CE   # mov si, r9w
+66 44 89 C7   # mov di, r8w
+66 41 89 F8   # mov r8w, di
+66 41 89 F1   # mov r9w, si
+66 41 89 EA   # mov r10w, bp
+66 41 89 E3   # mov r11w, sp
+66 41 89 DC   # mov r12w, bx
+66 41 89 D5   # mov r13w, dx
+66 41 89 CE   # mov r14w, cx
+66 41 89 C7   # mov r15w, ax
+66 89 C8      # mov ax, cx
+66 45 89 C8   # mov r8w, r9w
+
+## MOV r/m32, r32
+44 89 F8      # mov eax, r15d
+44 89 F1      # mov ecx, r14d
+44 89 EA      # mov edx, r13d
+44 89 E3      # mov ebx, r12d
+44 89 DC      # mov esp, r11d
+44 89 D5      # mov ebp, r10d
+44 89 CE      # mov esi, r9d
+44 89 C7      # mov edi, r8d
+41 89 F8      # mov r8d, edi
+41 89 F1      # mov r9d, esi
+41 89 EA      # mov r10d, ebp
+41 89 E3      # mov r11d, esp
+41 89 DC      # mov r12d, ebx
+41 89 D5      # mov r13d, edx
+41 89 CE      # mov r14d, ecx
+41 89 C7      # mov r15d, eax
+89 C8         # mov eax, ecx
+45 89 C8      # mov r8d, r9d
+
+## MOV r/m64, r64
+4C 89 F8      # mov rax, r15
+4C 89 F1      # mov rcx, r14
+4C 89 EA      # mov rdx, r13
+4C 89 E3      # mov rbx, r12
+4C 89 DC      # mov rsp, r11
+4C 89 D5      # mov rbp, r10
+4C 89 CE      # mov rsi, r9
+4C 89 C7      # mov rdi, r8
+49 89 F8      # mov r8, rdi
+49 89 F1      # mov r9, rsi
+49 89 EA      # mov r10, rbp
+49 89 E3      # mov r11, rsp
+49 89 DC      # mov r12, rbx
+49 89 D5      # mov r13, rdx
+49 89 CE      # mov r14, rcx
+49 89 C7      # mov r15, rax
+48 89 C8      # mov rax, rcx
+4D 89 C8      # mov r8, r9
+48 89 E5      # mov rbp, rsp   # the frame pointer of a prologue
+
+## MOV r8, imm8
+B0 00         # mov al, 0
+B1 01         # mov cl, 1
+B2 FF         # mov dl, -1
+B3 7F         # mov bl, 127
+40 B4 80      # mov spl, -128
+40 B5 02      # mov bpl, 2
+40 B6 FE      # mov sil, -2
+40 B7 55      # mov dil, 0x55
+41 B0 2A      # mov r8b, 0x2A
+41 B1 64      # mov r9b, 100
+41 B2 9C      # mov r10b, -100
+41 B3 40      # mov r11b, 64
+41 B4 C0      # mov r12b, -64
+41 B5 10      # mov r13b, 16
+41 B6 F0      # mov r14b, -16
+41 B7 08      # mov r15b, 8
+B4 FF         # mov ah, 255
+B5 80         # mov ch, 128
+B6 AA         # mov dh, 0xAA
+B7 C8         # mov bh, 200
+
+## MOV r16, imm16
+66 B8 00 00         # mov ax, 0
+66 B9 01 00         # mov cx, 1
+66 BA FF FF         # mov dx, -1
+66 BB FF 7F         # mov bx, 32767
+66 BC 00 80         # mov sp, -32768
+66 BD FF FF         # mov bp, 65535
+66 BE 34 12         # mov si, 0x1234
+66 BF 00 80         # mov di, 0x8000
+66 41 B8 80 00      # mov r8w, 128
+66 41 B9 7F FF      # mov r9w, -129
+66 41 BA FF 00      # mov r10w, 255
+66 41 BB 00 01      # mov r11w, 256
+66 41 BC 00 7F      # mov r12w, 0x7F00
+66 41 BD CD AB      # mov r13w, 0xABCD
+66 41 BE FE FF      # mov r14w, -2
+66 41 BF FF 00      # mov r15w, 0x00FF
+
+## MOV r32, imm32
+B8 00 00 00 00      # mov eax, 0
+B9 01 00 00 00      # mov ecx, 1
+BA FF FF FF FF      # mov edx, -1
+BB FF FF FF 7F      # mov ebx, 0x7FFFFFFF
+BC 00 00 00 80      # mov esp, -0x80000000
+BD FF FF FF FF      # mov ebp, 0xFFFFFFFF
+BE 78 56 34 12      # mov esi, 0x12345678
+BF 00 00 00 80      # mov edi, 0x80000000
+41 B8 80 00 00 00   # mov r8d, 128
+41 B9 7F FF FF FF   # mov r9d, -129
+41 BA 00 01 00 00   # mov r10d, 0x100
+41 BB 00 00 01 00   # mov r11d, 0x10000
+41 BC EF BE AD DE   # mov r12d, 0xDEADBEEF
+41 BD FE FF FF FF   # mov r13d, -2
+41 BE 7F 00 00 00   # mov r14d, 0x7F
+41 BF 04 03 02 01   # mov r15d, 0x01020304
+
+## MOV r/m64, imm32
+48 C7 C0 00 00 00 00   # mov rax, 0
+48 C7 C1 01 00 00 00   # mov rcx, 1
+48 C7 C2 FF FF FF FF   # mov rdx, -1
+48 C7 C3 FF FF FF 7F   # mov rbx, 0x7FFFFFFF
+48 C7 C4 00 00 00 80   # mov rsp, -0x80000000
+48 C7 C5 02 00 00 00   # mov rbp, 2
+48 C7 C6 FE FF FF FF   # mov rsi, -2
+48 C7 C7 78 56 34 12   # mov rdi, 0x12345678
+49 C7 C0 80 00 00 00   # mov r8, 128
+49 C7 C1 7F FF FF FF   # mov r9, -129
+49 C7 C2 00 01 00 00   # mov r10, 0x100
+49 C7 C3 00 00 01 00   # mov r11, 0x10000
+49 C7 C4 88 A9 CB ED   # mov r12, -0x12345678
+49 C7 C5 7F 00 00 00   # mov r13, 0x7F
+49 C7 C6 01 00 00 80   # mov r14, -0x7FFFFFFF
+49 C7 C7 04 03 02 01   # mov r15, 0x01020304
+
+## MOV r64, imm64
+48 B8 00 00 00 00 00 00 00 00   # mov rax, 0
+48 B9 01 00 00 00 00 00 00 00   # mov rcx, 1
+48 BA FF FF FF FF FF FF FF FF   # mov rdx, -1
+48 BB FF FF FF FF FF FF FF 7F   # mov rbx, 0x7FFFFFFFFFFFFFFF
+48 BC 00 00 00 00 00 00 00 80   # mov rsp, -0x8000000000000000
+48 BD FF FF FF FF 00 00 00 00   # mov rbp, 0xFFFFFFFF
+48 BE 00 00 00 00 01 00 00 00   # mov rsi, 0x100000000
+48 BF F0 DE BC 9A 78 56 34 12   # mov rdi, 0x123456789ABCDEF0
+49 B8 00 00 00 80 00 00 00 00   # mov r8, 0x80000000
+49 B9 FF FF FF 7F FF FF FF FF   # mov r9, -0x80000001
+49 BA FF FF FF 7F 00 00 00 00   # mov r10, 0x7FFFFFFF
+49 BB 02 00 00 00 00 00 00 00   # mov r11, 2
+49 BC 10 32 54 76 98 BA DC FE   # mov r12, 0xFEDCBA9876543210
+49 BD 08 07 06 05 04 03 02 01   # mov r13, 0x0102030405060708
+49 BE FE FF FF FF FF FF FF FF   # mov r14, -2
+49 BF 01 00 00 00 00 00 00 80   # mov r15, 0x8000000000000001

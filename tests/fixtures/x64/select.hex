@@ -1,0 +1,35 @@
+# The form encode chooses: the shortest that takes the operands and, of two as
+# short, the first in the table. Each line names the form taken and why.
+
+04 05                          # add al, 5             # 04 ib, 2 bytes; 80 /0 ib takes 3
+80 C1 05                       # add cl, 5             # 80 /0 ib: 04 ib is AL's only
+66 83 C0 05                    # add ax, 5             # 83 /0 ib and 05 iw both take 4: 83 is first
+66 05 E8 03                    # add ax, 1000          # 05 iw, 4 bytes; 81 /0 iw takes 5
+66 81 C1 E8 03                 # add cx, 1000          # 81 /0 iw
+83 C0 7F                       # add eax, 127          # 83 /0 ib
+05 80 00 00 00                 # add eax, 128          # 128 is no imm8: 05 id, 5 bytes; 81 /0 id takes 6
+83 C0 80                       # add eax, -128         # 83 /0 ib
+83 C0 FF                       # add eax, 0xFFFFFFFF   # the 32 bits of -1: an imm8
+81 C1 80 00 00 00              # add ecx, 128          # 81 /0 id
+48 83 C0 FF                    # add rax, -1           # REX.W + 83 /0 ib
+48 05 00 00 00 80              # add rax, -0x80000000  # REX.W + 05 id
+49 81 C0 80 00 00 00           # add r8, 128           # REX.W + 81 /0 id
+2C 01                          # sub al, 1             # 2C ib
+48 83 EC 28                    # sub rsp, 40           # the prologue's allocation: REX.W + 83 /5 ib
+48 81 EC 00 01 00 00           # sub rsp, 256          # REX.W + 81 /5 id
+48 83 C4 28                    # add rsp, 40           # the epilogue's
+B0 05                          # mov al, 5             # B0+ rb ib
+66 B8 05 00                    # mov ax, 5             # B8+ rw iw
+B8 05 00 00 00                 # mov eax, 5            # B8+ rd id
+48 C7 C0 05 00 00 00           # mov rax, 5            # REX.W + C7 /0 id, 7 bytes; B8+ rd io takes 10
+48 C7 C0 FF FF FF FF           # mov rax, -1           # sign-extended imm32
+48 B8 FF FF FF FF 00 00 00 00  # mov rax, 0xFFFFFFFF   # no sign-extended imm32: REX.W + B8+ rd io
+49 BF 00 00 00 80 00 00 00 00  # mov r15, 0x80000000   # REX.W + B8+ rd io
+48 89 E5                       # mov rbp, rsp          # REX.W + 89 /r
+55                             # push rbp              # 50+rd
+41 54                          # push r12
+41 5C                          # pop r12               # 58+ rd
+5D                             # pop rbp
+FF 15 00 00 00 00              # call [rip]            # FF /2
+41 FF D3                       # call r11
+C3                             # ret

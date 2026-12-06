@@ -32,3 +32,20 @@ What the probes can and cannot show: both sides are Odin, built by one compiler,
 2. **One foreign symbol, one convention.** Two `foreign` declarations of the same link name with different conventions are merged silently: the second declaration is called with the first one's convention. AntiASM-generated bindings must declare each symbol once. The probes' control case uses its own symbol for this reason.
 
 Both observations are recorded against dev-2026-12. They are checked again on every compiler refresh.
+
+## Opcode coverage
+
+The table is src/target/x64/table.odin. Each form cites its row of the Intel SDM, volume 2, revision 325383-093 (the PDF 325383-093-sdm-vol-2abcd.pdf of 2026-09-24, the current one on [Intel's SDM page](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) when read on 2026-12-06): the Opcode and Instruction columns, which `tables.cite-matches-encoding` reads again against the encoding. Every form has byte-exact fixtures in tests/fixtures/x64/forms, with every register of each register operand (`x64.forms`).
+
+| Mnemonic | Forms | Flags |
+|---|---|---|
+| `mov` | r/m8..r/m64 from a register (`88`, `89`); r8..r32 from an immediate of their width (`B0+`, `B8+`); r/m64 from a sign-extended imm32 (`REX.W C7 /0`); r64 from an imm64 (`REX.W B8+`) | none |
+| `add`, `sub` | register from register (`00`/`01`, `28`/`29`); from a sign-extended imm8 (`83`); AL/AX/EAX/RAX from an immediate (`04`/`05`, `2C`/`2D`); r/m8..r/m64 from an immediate (`80`, `81`) | OF, SF, ZF, AF, CF, PF from the result |
+| `push`, `pop` | r64 (`50+`, `58+`) | none |
+| `call` | r/m64: a register or `[rip + disp32]` (`FF /2`) | none |
+| `ret` | near (`C3`) | none |
+
+- `encode` takes the shortest form of an instruction, and of two as short the first in the table, so `add eax, 1` is `83 C0 01` and `add eax, 1000` is `05 E8 03 00 00` (tests/fixtures/x64/select.hex). It never changes the instruction: `mov rax, 5` stays a 64-bit move (`48 C7 C0 05 00 00 00`), not `mov eax, 5`.
+- Refused: AH, CH, DH or BH beside a register that needs REX (SPL to DIL, R8B to R15B); operands of different widths; immediates that fit no form, such as `add rax, 0x80000000`; 32-bit `push` and `pop`.
+- The r/m operands of `mov`, `add` and `sub` take registers only. Their memory forms come with the loads and stores of M3.
+- No form writes DF or MXCSR (FLAG-5, `tables.no-control-state`). Each form's flags are checked against the SDM and, natively, against the processor (FLAG-2, `tables.flags-per-form`).
