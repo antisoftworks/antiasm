@@ -1,0 +1,3 @@
+e0201-use.aasm:4:5: error E0201: expected a name, found 5
+4 | use 5
+  |     ^

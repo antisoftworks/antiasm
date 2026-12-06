@@ -1,0 +1,4 @@
+e0103-nine.aasm:1:9: error E0103: file has 9 carriage returns; lines end in LF
+1 | module m�
+  |         ^
+fix: 9 edits, 0 bytes, not shown: aasm fix e0103-nine.aasm --code E0103 --at 1:9

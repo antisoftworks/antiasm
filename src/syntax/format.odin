@@ -671,7 +671,8 @@ l0_block :: proc(f: ^Formatter) -> bool {
 			seen[c.order] = true
 		}
 		fix: Maybe(Fix)
-		if !repeated {
+		// No fix when a comment stands among the clauses: it would be lost.
+		if !repeated && !strings.contains(f.source[clauses[0].token.start:last], "//") {
 			from := clauses[0].token.start
 			slice.sort_by(clauses[:], proc(a, b: Clause) -> bool { return a.order < b.order })
 			line := strings.to_string(f.line.text)

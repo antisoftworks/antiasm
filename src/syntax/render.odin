@@ -11,8 +11,9 @@ import "core:unicode/utf8"
 // The widest echoed line, in display columns, ... marks included.
 ECHO_WIDTH :: 100
 
-// The most edits, and bytes of their text, a fix shows.
-FIX_EDITS :: 16
+// The most edits the text form shows, one line each, and the most bytes of
+// edit text a fix may have in either form (docs/diagnostics.md, budgets).
+FIX_EDITS :: 8
 FIX_BYTES :: 512
 
 // The most notes shown before the rest are counted.
