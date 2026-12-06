@@ -78,23 +78,32 @@ Line_Range :: struct {
 }
 
 File_Report :: struct {
-	path:     string, // from the root, with forward slashes
-	lines:    int, // lines with code that count
-	hit:      int,
-	excluded: int, // lines with code under a marker
-	missed:   []Line_Range,
+	path:      string, // from the root, with forward slashes
+	lines:     int, // lines with code that count
+	hit:       int,
+	excluded:  int, // lines with code under a marker
+	missed:    []Line_Range,
+	not_gated: bool, // measured, but a missed line does not fail the run
 }
 
 Report :: struct {
-	files:                []File_Report, // by path
-	lines, hit, excluded: int,
-	exit_code:            u32,
-	timed_out:            bool,
-	summary:              string, // the last line the tests wrote
-	crashed:              bool,
-	crash_code:           u32,
-	crash_at:             string, // FILE:LINE, or the address
+	files:                        []File_Report, // the gated ones first, each group by path
+	lines, hit:                   int, // of the gated files
+	excluded:                     int,
+	not_gated_lines, not_gated_hit: int,
+	changed:                      bool, // only the lines a change adds or touches count
+	measured:                     bool, // the table had lines with code in a chosen file
+	exit_code:                    u32,
+	timed_out:                    bool,
+	summary:                      string, // the last line the tests wrote
+	crashed:                      bool,
+	crash_code:                   u32,
+	crash_at:                     string, // FILE:LINE, or the address
 }
+
+// The test suites' assertion messages run only when a test fails, so the
+// suites' files are measured and not gated (docs/DECISIONS.md D18).
+NOT_GATED :: "src/testing/suite_"
 
 // What follows allocates in the temp allocator: a report lives as long as the
 // command that makes it.
@@ -173,9 +182,13 @@ line_states :: proc(table: pdb.Table, chosen: []string, points: []Breakpoint, tr
 }
 
 // The report on the states, with each file's exclusions, and on the trace.
-collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclusion, trace: Trace, table: pdb.Table, chosen: []string) -> Report {
+// With changed.only, lines the change did not make are left out, and a file
+// with none left is not listed.
+collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclusion, trace: Trace, table: pdb.Table, chosen: []string, changed := Changed{}) -> Report {
 	context.allocator = context.temp_allocator
 	report := Report {
+		changed    = changed.only,
+		measured   = len(states) > 0,
 		exit_code  = trace.exit_code,
 		timed_out  = trace.timed_out,
 		summary    = last_line(trace.output),
@@ -185,10 +198,14 @@ collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclus
 	}
 	files := make([dynamic]File_Report)
 	for path, lines in states {
-		file := File_Report{path = path}
+		file := File_Report{path = path, not_gated = strings.has_prefix(path, NOT_GATED)}
 		missed := make([dynamic]Line_Range)
-		last_counted: u32 // the line before this one with code, 0 when it was excluded
+		last_counted: u32 // the line before this one with code, 0 when it does not count
 		for state in lines {
+			if changed.only && !changed.lines[path][state.line] {
+				last_counted = 0 // a range does not run across it
+				continue
+			}
 			if excluded(exclusions[path], int(state.line)) {
 				file.excluded += 1
 				last_counted = 0 // a range does not run across it
@@ -206,12 +223,21 @@ collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclus
 			last_counted = state.line
 		}
 		file.missed = missed[:]
-		report.lines += file.lines
-		report.hit += file.hit
+		if changed.only && file.lines + file.excluded == 0 { continue }
+		if file.not_gated {
+			report.not_gated_lines += file.lines
+			report.not_gated_hit += file.hit
+		} else {
+			report.lines += file.lines
+			report.hit += file.hit
+		}
 		report.excluded += file.excluded
 		append(&files, file)
 	}
-	slice.sort_by(files[:], proc(a, b: File_Report) -> bool { return a.path < b.path })
+	slice.sort_by(files[:], proc(a, b: File_Report) -> bool {
+		if a.not_gated != b.not_gated { return b.not_gated }
+		return a.path < b.path
+	})
 	report.files = files[:]
 	return report
 }
@@ -232,25 +258,37 @@ crash_location :: proc(crash: Crash, table: pdb.Table, chosen: []string) -> stri
 	return fmt.tprintf("0x%X", crash.address)
 }
 
-// 0 when the tests passed, nothing crashed, a line was counted and every
-// counted line ran; else 1. Nothing counted measures nothing, so it does not
-// pass.
+// 0 when the tests passed, nothing crashed and every gated line that counts
+// ran; else 1. Nothing measured does not pass: with every line counted, one
+// gated line must have been; with only the changed ones, a change may have
+// none, but the chosen files must have code.
 exit_status :: proc(report: Report) -> int {
-	return 0 if report.exit_code == 0 && !report.timed_out && !report.crashed && report.lines > 0 && report.hit == report.lines else 1
+	counted := report.measured if report.changed else report.lines > 0
+	return 0 if report.exit_code == 0 && !report.timed_out && !report.crashed && counted && report.hit == report.lines else 1
 }
 
 DEFAULT_BUDGET :: 1024
 
-// The report as text: what was counted, how the tests went, a crash, then
-// each file with missed lines and the ranges it missed. Within budget bytes
-// (0 for no limit), files that do not fit are counted on a last line.
+@(private = "file")
+gated_files :: proc(report: Report) -> (count: int) {
+	for file in report.files {
+		if !file.not_gated { count += 1 }
+	}
+	return
+}
+
+// The report as text: what was counted, how the tests went, a crash, what was
+// measured but not gated, then each file with missed lines and the ranges it
+// missed. Within budget bytes (0 for no limit), files that do not fit are
+// counted on a last line.
 write_text :: proc(out: io.Writer, report: Report, budget: int) {
 	head := strings.builder_make(context.temp_allocator)
-	if report.lines == 0 {
-		fmt.sbprintfln(&head, "cover: no lines with code in %d files, %d excluded", len(report.files), report.excluded)
-	} else {
+	kind := "changed lines" if report.changed else "lines"
+	if report.lines > 0 {
 		tenths := report.hit * 1000 / report.lines
-		fmt.sbprintfln(&head, "cover: %d of %d lines (%d.%d%%) in %d files, %d excluded", report.hit, report.lines, tenths / 10, tenths % 10, len(report.files), report.excluded)
+		fmt.sbprintfln(&head, "cover: %d of %d %s (%d.%d%%) in %d files, %d excluded", report.hit, report.lines, kind, tenths / 10, tenths % 10, gated_files(report), report.excluded)
+	} else {
+		fmt.sbprintfln(&head, "cover: no %s with code in %d files, %d excluded", kind, gated_files(report), report.excluded)
 	}
 	if report.timed_out {
 		fmt.sbprintln(&head, "tests: stopped at the time limit")
@@ -258,6 +296,7 @@ write_text :: proc(out: io.Writer, report: Report, budget: int) {
 		fmt.sbprintfln(&head, "tests: exit %d: %s", i32(report.exit_code), report.summary)
 	}
 	if report.crashed { fmt.sbprintfln(&head, "crash: exception 0x%08X at %s", report.crash_code, report.crash_at) }
+	if report.not_gated_lines > 0 { fmt.sbprintfln(&head, "not gated: %d of %d %s of the test suites ran", report.not_gated_hit, report.not_gated_lines, kind) }
 
 	entries := make([dynamic]string, context.temp_allocator)
 	for file in report.files {
@@ -268,6 +307,7 @@ write_text :: proc(out: io.Writer, report: Report, budget: int) {
 			fmt.sbprint(&entry, ", " if i > 0 else " ", missed.first, sep = "")
 			if missed.last != missed.first { fmt.sbprintf(&entry, "-%d", missed.last) }
 		}
+		if file.not_gated { strings.write_string(&entry, " (not gated)") }
 		fmt.sbprintln(&entry)
 		append(&entries, strings.to_string(entry))
 	}
@@ -285,7 +325,8 @@ MORE :: "... %d more files with missed lines (--budget 0 shows them all)"
 // files with missed lines that did not fit.
 write_json :: proc(out: io.Writer, report: Report, budget: int) {
 	head := strings.builder_make(context.temp_allocator)
-	fmt.sbprintf(&head, `{{"lines":%d,"hit":%d,"excluded":%d,"files":%d,`, report.lines, report.hit, report.excluded, len(report.files))
+	fmt.sbprintf(&head, `{{"changed":%v,"lines":%d,"hit":%d,"excluded":%d,"files":%d,`, report.changed, report.lines, report.hit, report.excluded, gated_files(report))
+	fmt.sbprintf(&head, `"not_gated":{{"lines":%d,"hit":%d}},`, report.not_gated_lines, report.not_gated_hit)
 	fmt.sbprintf(&head, `"tests":{{"exit":%d,"timed_out":%v,"summary":%s}},"crash":`, i32(report.exit_code), report.timed_out, quoted(report.summary))
 	if report.crashed {
 		fmt.sbprintf(&head, `{{"code":%d,"at":%s}}`, report.crash_code, quoted(report.crash_at))
@@ -298,7 +339,7 @@ write_json :: proc(out: io.Writer, report: Report, budget: int) {
 	for file in report.files {
 		if len(file.missed) == 0 { continue }
 		entry := strings.builder_make(context.temp_allocator)
-		fmt.sbprintf(&entry, `{{"file":%s,"lines":%d,"hit":%d,"missed":[`, quoted(file.path), file.lines, file.hit)
+		fmt.sbprintf(&entry, `{{"file":%s,"gated":%v,"lines":%d,"hit":%d,"missed":[`, quoted(file.path), !file.not_gated, file.lines, file.hit)
 		for missed, i in file.missed {
 			fmt.sbprintf(&entry, "%s[%d,%d]", "," if i > 0 else "", missed.first, missed.last)
 		}

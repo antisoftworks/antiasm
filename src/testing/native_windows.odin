@@ -11,6 +11,22 @@ foreign import native_kernel32 "system:Kernel32.lib"
 @(private, default_calling_convention = "system")
 foreign native_kernel32 {
 	FlushInstructionCache :: proc(process: win.HANDLE, base: rawptr, size: uint) -> win.BOOL ---
+	SetProcessMitigationPolicy :: proc(policy: i32, buffer: rawptr, length: uint) -> win.BOOL ---
+}
+
+// PROCESS_MITIGATION_POLICY.ProcessDynamicCodePolicy and its ProhibitDynamicCode
+// flag (winnt.h).
+@(private = "file")
+DYNAMIC_CODE_POLICY :: 2
+@(private = "file")
+PROHIBIT_DYNAMIC_CODE :: 1
+
+// From here on this process may make no memory executable, so that
+// call_returning_u32 is refused by Windows itself (the failing suite).
+@(private)
+forbid_dynamic_code :: proc() -> bool {
+	flags: u32 = PROHIBIT_DYNAMIC_CODE
+	return bool(SetProcessMitigationPolicy(DYNAMIC_CODE_POLICY, &flags, size_of(flags)))
 }
 
 // Calls code as a function of the Windows x64 "c" convention that takes

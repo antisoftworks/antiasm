@@ -243,9 +243,9 @@ test_report_text :: proc(t: ^T) {
 @(private = "file")
 test_report_json :: proc(t: ^T) {
 	report := sample_report()
-	head := `{"lines":15,"hit":11,"excluded":2,"files":3,"tests":{"exit":0,"timed_out":false,"summary":"3 tests: 3 passed, 0 failed, 0 skipped"},"crash":null,"missed":[`
-	a := `{"file":"src/a.odin","lines":10,"hit":7,"missed":[[4,6],[9,9]]}`
-	c := `{"file":"src/c \"quoted\", with a name long enough to be cut.odin","lines":2,"hit":1,"missed":[[2,2]]}`
+	head := `{"changed":false,"lines":15,"hit":11,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0},"tests":{"exit":0,"timed_out":false,"summary":"3 tests: 3 passed, 0 failed, 0 skipped"},"crash":null,"missed":[`
+	a := `{"file":"src/a.odin","gated":true,"lines":10,"hit":7,"missed":[[4,6],[9,9]]}`
+	c := `{"file":"src/c \"quoted\", with a name long enough to be cut.odin","gated":true,"lines":2,"hit":1,"missed":[[2,2]]}`
 	whole := strings.concatenate({head, a, ",", c, `],"omitted":{"files":0}}`, "\n"}, context.temp_allocator)
 	same(t, written(report, 0, true), whole)
 	same(t, written(report, len(whole), true), whole)
@@ -255,7 +255,7 @@ test_report_json :: proc(t: ^T) {
 	report.summary = "tab\there\x01"
 	report.exit_code = 0xC0000005
 	got := written(report, 1, true)
-	want := `{"lines":15,"hit":11,"excluded":2,"files":3,"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":2}}` + "\n"
+	want := `{"changed":false,"lines":15,"hit":11,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":2}}` + "\n"
 	same(t, got, want)
 }
 
@@ -499,6 +499,9 @@ test_command_arguments :: proc(t: ^T) {
 	options, problem := cover.parse_arguments({"cover.", "--json", "--budget", "0", "--files", `src\cover\`, "--files", "cmd/aasm", "--files", "./src", "--files", "src/../cmd", "--root", "x"})
 	expect(t, problem == "" && options.filter == "cover." && options.json && options.budget == 0 && options.root == "x", "%v %q", options, problem)
 	expect(t, slice.equal(options.files, []string{"src/cover", "cmd/aasm", "src", "cmd"}), "files %v", options.files)
+	expect(t, options.changed == "", "changed %q", options.changed)
+	options, problem = cover.parse_arguments({"--changed", "build/base"})
+	expect(t, problem == "" && options.changed == "build/base", "%q %q", options.changed, problem)
 	options, problem = cover.parse_arguments({})
 	expect(t, problem == "" && options.filter == "" && !options.json && options.budget == cover.DEFAULT_BUDGET && options.root == ".", "%v %q", options, problem)
 	expect(t, slice.equal(options.files, []string{"src", "cmd"}), "files %v", options.files)
@@ -507,6 +510,7 @@ test_command_arguments :: proc(t: ^T) {
 		{"--budget", "--budget needs a value"},
 		{"--files", "--files needs a value"},
 		{"--root", "--root needs a value"},
+		{"--changed", "--changed needs a value"},
 		{"--budget x", `--budget takes a number of bytes, not "x"`},
 		{"--budget -1", `--budget takes a number of bytes, not "-1"`},
 		{"--fast", `unknown option "--fast" (aasm help)`},
@@ -535,7 +539,7 @@ test_command_wrong_use :: proc(t: ^T) {
 // A repository under build/cover-roots with this one's toolchain.lock, a
 // package in src and cmd/aasm, and the files given as path and text, which
 // may replace those; made again each time.
-@(private = "file")
+@(private)
 small_root :: proc(t: ^T, name: string, files: ..[2]string) -> (root: string, ok: bool) {
 	folder := build_folder(t, "cover-roots") or_return
 	root = path_of(folder, name)

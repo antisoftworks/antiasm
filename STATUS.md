@@ -95,3 +95,12 @@
 - Measured, not gated: src/debug/pdb 320 of 322 lines; the two missed are `defer` lines in lines.odin (64, 115) with 18 `or_return` exits no test takes. src/testing 1137 of 1166: the lines missed report a failing test (or skip on a processor with no AVX2).
 - Not counted: a procedure nothing refers to (it is not in the image). Supported targets: Windows x64; Linux and macOS with their ports.
 - Failing cases: none. Next action: the untested exits of src/debug/pdb; branches with AA-2.6.
+
+## 2026-12-06: the coverage gate (AA-2.0c)
+
+- `aasm cover --changed BASE` counts only the lines changed since the copy of the repository in BASE (its own diff, no repository read). CI runs it on every pull request against a checkout of the base commit, then runs `aasm cover` on all of src and cmd (D18).
+- D18 narrows D17: only src/testing/suite_*.odin is measured and not gated. `aasm test --failing-suite` runs three tests that fail on purpose; `runner.failing-suite` runs them in a child and checks every line of the report and the exit code 1.
+- src/debug/pdb is at 100% (`pdb.synthetic.cut-headers` takes the exits of lines.odin that no test took) and gated. The marker on cmd/aasm/main.odin for this program's own path is gone: `aasm test` moved to src/testing/command.odin and `cli.no-own-path` tests that failure.
+- `aasm test`: 69 of 69 pass on Windows x64, at `-o:minimal` and `-o:speed`.
+- Coverage (`aasm cover --budget 0`): 1367 of 1367 gated lines (100%) in 20 files. Cover markers: 1 (cmd/aasm/main.odin, the built-in lock, `allocation failure`). Measured, not gated: 1068 of 1094 lines of the test suites.
+- Failing cases: none. Not yet: branches (AA-2.6). Supported targets: Windows x64. Next action: AA-2.1 and AA-2.2.

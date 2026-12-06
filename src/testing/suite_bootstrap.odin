@@ -2,6 +2,7 @@
 // and the first fixture.
 package testing
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 
@@ -16,7 +17,9 @@ add_bootstrap_tests :: proc(suite: ^Suite) {
 	add(suite, "runner.memory-errors-fail", test_runner_memory)
 	add(suite, "runner.no-match", test_runner_no_match)
 	add(suite, "runner.finds-root", test_runner_root)
+	add(suite, "runner.failing-suite", test_failing_suite)
 
+	add(suite, "cli.no-own-path", test_cli_no_own_path)
 	add(suite, "cli.version", test_cli_version)
 	add(suite, "cli.usage", test_cli_usage)
 	add(suite, "cli.test-filter", test_cli_filter)
@@ -27,6 +30,17 @@ add_bootstrap_tests :: proc(suite: ^Suite) {
 
 	add(suite, "fixture.parse-hex", test_parse_hex)
 	add(suite, "fixture.x64.return-constant", test_return_constant)
+	add(suite, "fixture.native.refused", test_native_refused)
+}
+
+// No code to call, and more of it than any address space holds.
+@(private = "file")
+test_native_refused :: proc(t: ^T) {
+	_, called := call_returning_u32({})
+	expect(t, !called, "no code was called")
+	code: [1]byte
+	_, called = call_returning_u32((cast([^]byte)&code)[:1 << 62])
+	expect(t, !called, "4 EiB of code were called")
 }
 
 // The runner, run on a suite of its own.
@@ -109,6 +123,47 @@ test_runner_root :: proc(t: ^T) {
 	expect(t, absolute_err != nil, "Windows makes a path of 40000 letters whole: the test does not reach the error")
 	root, ok = toolchain.find_root(too_long, context.temp_allocator)
 	expect(t, !ok, "a path of 40000 letters has the root %q", root)
+}
+
+// The runner's failure reporting, proven from outside: the suite that fails on
+// purpose runs in a child aasm, in a repository whose "build" is a file, and
+// its report and exit code are read.
+@(private = "file")
+test_failing_suite :: proc(t: ^T) {
+	if ODIN_OS != .Windows || ODIN_ARCH != .amd64 {
+		skip(t, "the failing suite makes Windows x64 calls")
+		return
+	}
+	root, made := small_root(t, "failing-suite", {"build", "a file where the build folder goes"})
+	if !made { return }
+	result := aasm(t, "test", "--failing-suite", "--root", root)
+	expect(t, result.code == EXIT_FAILED, "exit code %d, not %d", result.code, EXIT_FAILED)
+
+	output, _ := strings.replace_all(result.output, "\r\n", "\n", context.temp_allocator)
+	lines := strings.split_lines(strings.trim_right_space(output), context.temp_allocator)
+	if !expect(t, len(lines) == 6, "the report has %d lines, not 6:\n%s", len(lines), output) { return }
+	line_is(t, lines[0], "FAIL  failing.two-failures (", " ms): the first failure")
+	line_is(t, lines[1], "      its second line", "")
+	line_is(t, lines[2], "      the second failure", "")
+	line_is(t, lines[3], "FAIL  failing.build-folder (", fmt.tprintf(" ms): cannot make %s: Exist", path_of(root, "build", "never")))
+	line_is(t, lines[4], "FAIL  failing.no-dynamic-code (", " ms): the fixture could not be loaded")
+	line_is(t, lines[5], "3 tests: 0 passed, 3 failed, 0 skipped", "")
+}
+
+@(private = "file")
+line_is :: proc(t: ^T, line, start, end: string) {
+	expect(t, strings.has_prefix(line, start) && strings.has_suffix(line, end), "the line %q does not start with %q and end with %q", line, start, end)
+}
+
+// With no memory for this program's path, `aasm test` says so and runs nothing.
+@(private = "file")
+test_cli_no_own_path :: proc(t: ^T) {
+	if !needs_processes(t) { return }
+	failing := Failing_Allocator{backing = context.temp_allocator}
+	out := strings.builder_make(context.temp_allocator)
+	errors := strings.builder_make(context.temp_allocator)
+	code := command({"--root", t.root}, t.pin, t.version, strings.to_writer(&out), strings.to_writer(&errors), failing_allocator(&failing))
+	expect(t, code == EXIT_USAGE && strings.to_string(out) == "" && strings.has_prefix(strings.to_string(errors), "aasm: cannot find this program: "), "exit %d: %q %q", code, strings.to_string(out), strings.to_string(errors))
 }
 
 // The command line, run as a person runs it.
