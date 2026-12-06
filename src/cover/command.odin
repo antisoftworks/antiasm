@@ -118,11 +118,12 @@ measure :: proc(options: Options, pin: toolchain.Pin, out, errors: io.Writer) ->
 		if changed, problem = read_changes(options.root, options.changed, chosen); problem != "" { return complain(errors, EXIT_FAILED, problem) }
 	}
 	points := breakpoints(table, chosen)
+	procedures := procedures_of(table.ranges, points)
 	tests := []string{exe, "test", options.filter, "--root", options.root}
-	result, trace_err := trace(tests, points, TIMEOUT_MS, context.temp_allocator)
-	if trace_err != .None { return complain(errors, EXIT_FAILED, TRACE_ERROR_TEXT[trace_err]) }
+	result, trace_err := trace(tests, points, procedures, TIMEOUT_MS, context.temp_allocator)
+	if trace_err != .None { return complain(errors, EXIT_FAILED, trace_problem(trace_err, result, table, chosen)) }
 
-	report := collect(line_states(table, chosen, points, result), exclusions, result, table, chosen, changed)
+	report := collect(line_states(table, chosen, points, result), exclusions, result, table, chosen, changed, BRANCHES_OWED[:])
 	if options.json {
 		write_json(out, report, options.budget)
 	} else {

@@ -27,7 +27,7 @@ Instruction :: struct {
 	length:   int, // the bytes it took
 }
 
-@(private = "file")
+@(private)
 LONGEST :: 15
 
 // The registers by number, the value of ModRM.reg, ModRM.rm or the opcode's
@@ -223,13 +223,13 @@ register :: proc(number: u8, size: int, has_rex: bool) -> x64.Register {
 	return BYTE_WITHOUT_REX[number]
 }
 
-@(private = "file")
+@(private)
 Reader :: struct {
 	code: []byte,
 	at:   int,
 }
 
-@(private = "file")
+@(private)
 next :: proc(r: ^Reader) -> (b: u8, err: Error) {
 	if r.at == LONGEST { return 0, .Too_Long }
 	if r.at == len(r.code) { return 0, .Truncated }
@@ -239,7 +239,7 @@ next :: proc(r: ^Reader) -> (b: u8, err: Error) {
 }
 
 // count bytes, least significant first, sign-extended to 64 bits.
-@(private = "file")
+@(private)
 little_endian :: proc(r: ^Reader, count: int) -> (value: i64, err: Error) {
 	for i in 0 ..< count {
 		b := next(r) or_return

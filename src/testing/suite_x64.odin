@@ -23,6 +23,7 @@ add_x64_tests :: proc(suite: ^Suite) {
 	add(suite, "x64.decode.round-trip", test_x64_decode_round_trip)
 	add(suite, "x64.decode.mismatch", test_x64_decode_mismatch)
 	add(suite, "x64.decode.edges", test_x64_decode_edges)
+	add(suite, "x64.decode.extent", test_x64_decode_extent)
 	add(suite, "tables.cite-matches-encoding", test_tables_cite)
 	add(suite, "tables.flags-per-form", test_tables_flags)
 	add(suite, "tables.no-control-state", test_tables_control_state)
@@ -867,4 +868,154 @@ test_x64_decode_edges :: proc(t: ^T) {
 		problem = round_trip(bytes, mnemonic, operands)
 		expect(t, problem == "" && decoded.size == edge.size, "%s as %q: %s, %d bits", edge.bytes, edge.text, problem, decoded.size)
 	}
+}
+
+// AA-2.6b: the length of instructions of every shape the opcode maps give
+// (SDM vol. 2, appendix A), where control goes after each, and the bytes
+// refused. Every proper start of a whole instruction is Truncated.
+@(private = "file")
+test_x64_decode_extent :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		bytes:  string,
+		extent: decode.Extent, // when want is .None
+		want:   decode.Error,
+	}
+	cases := []Case {
+		{"90", {length = 1}, .None}, // nop
+		{"F3 C3", {length = 2, flow = .Stop}, .None}, // rep ret
+		{"C2 08 00", {length = 3, flow = .Stop}, .None}, // ret 8
+		{"04 01", {length = 2}, .None}, // add al, 1
+		{"05 01 00 00 00", {length = 5}, .None}, // add eax, 1
+		{"66 66 05 01 00", {length = 5}, .None}, // add ax, 1, with 66 twice
+		{"C8 10 00 00", {length = 4}, .None}, // enter 16, 0
+		// Far and interrupt returns and the returns from a system call go to
+		// an address they read, never on.
+		{"CA 08 00", {length = 3, flow = .Stop}, .None}, // retf 8
+		{"CB", {length = 1, flow = .Stop}, .None}, // retf
+		{"48 CB", {length = 2, flow = .Stop}, .None}, // retfq
+		{"CF", {length = 1, flow = .Stop}, .None}, // iretd
+		{"48 CF", {length = 2, flow = .Stop}, .None}, // iretq
+		{"0F 07", {length = 2, flow = .Stop}, .None}, // sysret
+		{"48 0F 07", {length = 3, flow = .Stop}, .None}, // sysretq
+		{"0F 35", {length = 2, flow = .Stop}, .None}, // sysexit
+		{"0F 05", {length = 2}, .None}, // syscall: the kernel comes back after it
+		{"0F 34", {length = 2}, .None}, // sysenter: taken as going on, which only adds a way in
+		{"CC", {length = 1}, .None}, // int3
+		{"B8 01 00 00 00", {length = 5}, .None}, // mov eax, 1
+		{"66 B8 01 00", {length = 4}, .None}, // mov ax, 1
+		{"48 B8 01 00 00 00 00 00 00 00", {length = 10}, .None}, // mov rax, 1
+		{"48 66 B8 01 00", {length = 5}, .None}, // a REX before another prefix is ignored: mov ax, 1
+		{"A1 00 10 00 00 00 00 00 00", {length = 9}, .None}, // mov eax, [0x1000]
+		{"67 66 A1 00 10 00 00", {length = 7}, .None}, // mov ax, [0x1000], a 32-bit address
+		// ModRM, SIB and displacements (tables 2-2 and 2-3).
+		{"89 C8", {length = 2}, .None}, // mov eax, ecx
+		{"8B 00", {length = 2}, .None}, // mov eax, [rax]
+		{"8B 45 08", {length = 3}, .None}, // mov eax, [rbp + 8]
+		{"8B 85 00 01 00 00", {length = 6}, .None}, // mov eax, [rbp + 256]
+		{"8B 05 00 01 00 00", {length = 6, rip = 2}, .None}, // mov eax, [rip + 256]
+		{"48 8B 05 00 01 00 00", {length = 7, rip = 3}, .None}, // mov rax, [rip + 256]
+		{"C7 05 00 01 00 00 01 00 00 00", {length = 10, rip = 2}, .None}, // mov dword [rip + 256], 1: the immediate follows
+		{"0F B6 05 00 01 00 00", {length = 7, rip = 3}, .None}, // movzx eax, byte [rip + 256]
+		{"8B 04 24", {length = 3}, .None}, // mov eax, [rsp]
+		{"8B 04 25 00 01 00 00", {length = 7}, .None}, // mov eax, [256]
+		{"8B 44 24 08", {length = 4}, .None}, // mov eax, [rsp + 8]
+		{"8B 84 24 00 01 00 00", {length = 7}, .None}, // mov eax, [rsp + 256]
+		{"83 C0 01", {length = 3}, .None}, // add eax, 1
+		{"81 C0 00 01 00 00", {length = 6}, .None}, // add eax, 256
+		// With REX.W a 66 does not shorten the immediate (SDM vol. 1, 3.6.1).
+		{"66 48 05 00 01 00 00", {length = 7}, .None}, // add rax, 256
+		{"66 48 81 C0 00 01 00 00", {length = 8}, .None}, // add rax, 256
+		{"66 48 69 C0 00 01 00 00", {length = 8}, .None}, // imul rax, rax, 256
+		{"66 48 C7 C0 01 00 00 00", {length = 8}, .None}, // mov rax, 1
+		{"66 48 F7 C0 01 00 00 00", {length = 8}, .None}, // test rax, 1
+		{"66 48 B8 01 00 00 00 00 00 00 00", {length = 11}, .None}, // mov rax, 1
+		{"48 66 81 C0 00 01", {length = 6}, .None}, // a REX before the 66 is ignored: add ax, 256
+		{"66 81 C0 00 01", {length = 5}, .None}, // add ax, 256
+		{"C7 45 F8 01 00 00 00", {length = 7}, .None}, // mov dword [rbp - 8], 1
+		{"C6 45 F8 01", {length = 4}, .None}, // mov byte [rbp - 8], 1
+		{"66 C7 45 F8 01 00", {length = 6}, .None}, // mov word [rbp - 8], 1
+		{"8F C0", {length = 2}, .None}, // pop rax
+		{"F6 C0 01", {length = 3}, .None}, // test al, 1
+		{"F7 C0 01 00 00 00", {length = 6}, .None}, // test eax, 1
+		{"66 F7 C0 01 00", {length = 5}, .None}, // test ax, 1
+		{"F6 D8", {length = 2}, .None}, // neg al
+		{"F7 D8", {length = 2}, .None}, // neg eax
+		{"FF C0", {length = 2}, .None}, // inc eax
+		{"66 FF C0", {length = 3}, .None}, // inc ax
+		{"66 FF F0", {length = 3}, .None}, // push ax
+		{"FF D0", {length = 2, flow = .Call_Indirect}, .None}, // call rax
+		{"FF 1C 24", {length = 3, flow = .Call_Indirect}, .None}, // call far [rsp]
+		{"FF 15 00 01 00 00", {length = 6, flow = .Call_Indirect, rip = 2}, .None}, // call [rip + 256]
+		{"FF E0", {length = 2, flow = .Indirect}, .None}, // jmp rax
+		{"FF 24 C5 00 01 00 00", {length = 7, flow = .Indirect}, .None}, // jmp [rax * 8 + 256]
+		{"FF 2D 00 01 00 00", {length = 6, flow = .Indirect, rip = 2}, .None}, // jmp far [rip + 256]
+		// The two-byte and three-byte maps.
+		{"0F 0B", {length = 2, flow = .Stop}, .None}, // ud2
+		{"0F 05", {length = 2}, .None}, // syscall
+		{"0F B6 C1", {length = 3}, .None}, // movzx eax, cl
+		{"0F 1F 44 00 00", {length = 5}, .None}, // nop dword [rax + rax]
+		{"F3 0F 1E FA", {length = 4}, .None}, // endbr64
+		{"0F A4 C1 04", {length = 4}, .None}, // shld ecx, eax, 4
+		{"0F 78 C1", {length = 3}, .None}, // vmread rcx, rax
+		{"66 0F 78 C1 08 10", {length = 6}, .None}, // extrq xmm1, 8, 16
+		{"F2 0F 78 C1 08 10", {length = 6}, .None}, // insertq xmm0, xmm1, 8, 16
+		{"66 0F 79 C1", {length = 4}, .None}, // extrq xmm0, xmm1
+		{"F2 0F 79 C1", {length = 4}, .None}, // insertq xmm0, xmm1
+		{"0F C2 C1 00", {length = 4}, .None}, // cmpeqps xmm0, xmm1, whose opcode is RET's
+		{"66 0F 38 00 C1", {length = 5}, .None}, // pshufb xmm0, xmm1
+		{"66 0F 3A 0F C1 08", {length = 6}, .None}, // palignr xmm0, xmm1, 8
+		// Jumps and calls.
+		{"74 02", {length = 2, flow = .Conditional, condition = 4, offset = 2}, .None}, // je +2
+		{"7F FE", {length = 2, flow = .Conditional, condition = 0xF, offset = -2}, .None}, // jg -2
+		{"0F 85 F0 FF FF FF", {length = 6, flow = .Conditional, condition = 5, offset = -16}, .None}, // jne -16
+		{"0F 80 00 01 00 00", {length = 6, flow = .Conditional, condition = 0, offset = 256}, .None}, // jo +256
+		{"EB FB", {length = 2, flow = .Jump, offset = -5}, .None}, // jmp -5
+		{"E9 00 01 00 00", {length = 5, flow = .Jump, offset = 256}, .None}, // jmp +256
+		{"E8 00 FF FF FF", {length = 5, flow = .Call, offset = -256}, .None}, // call -256
+		// Refused: not in 64-bit mode, VEX, EVEX, XOP and 3DNow!, jumps
+		// that read RCX, and jumps and calls with 66.
+		{"06", {}, .Not_Decoded},
+		{"0F 04", {}, .Not_Decoded},
+		{"C5 F8 77", {}, .Not_Decoded},
+		{"C4 E2 79 18 C0", {}, .Not_Decoded},
+		{"62 F1 7C 48 28 C1", {}, .Not_Decoded},
+		{"8F E8 78 C2 C1 00", {}, .Not_Decoded},
+		{"0F 0F C1 B4", {}, .Not_Decoded},
+		{"E3 05", {}, .Not_Decoded},
+		{"E2 05", {}, .Not_Decoded},
+		{"66 74 02", {}, .Not_Decoded},
+		{"66 0F 84 00 01", {}, .Not_Decoded},
+		{"66 E8 00 01", {}, .Not_Decoded},
+		{"66 EB 02", {}, .Not_Decoded},
+		{"66 FF D0", {}, .Not_Decoded}, // call ax on AMD
+		{"66 FF 1C 24", {}, .Not_Decoded},
+		{"66 FF E0", {}, .Not_Decoded},
+		{"66 FF 2C 24", {}, .Not_Decoded},
+		{"C7 F8 00 01 00 00", {}, .Not_Decoded}, // xbegin +256: to its target when the transaction aborts
+		{"66 C7 F8 00 01", {}, .Not_Decoded},
+		{"C6 F8 01", {}, .Not_Decoded}, // xabort 1
+		// Cut short: EXTRQ with one of its two immediates.
+		{"66 0F 78 C1 08", {}, .Truncated},
+		// More than 15 bytes (2.3.11).
+		{"66 66 66 66 66 66 66 66 66 66 66 66 66 66 66", {}, .Too_Long},
+		{"66 66 66 66 66 66 66 66 66 66 66 66 66 05 01 00", {}, .Too_Long},
+	}
+	starts := 0
+	for c in cases {
+		bytes, _, parsed := parse_hex(c.bytes)
+		if !expect(t, parsed, "%q: bad bytes", c.bytes) { continue }
+		got, err := decode.extent(bytes)
+		if c.want != .None {
+			expect(t, err == c.want, "%s: %v, not %v", c.bytes, err, c.want)
+			continue
+		}
+		expect(t, err == .None && got == c.extent, "%s: %v %v, not %v", c.bytes, got, err, c.extent)
+		for end in 0 ..< len(bytes) {
+			_, err = decode.extent(bytes[:end])
+			expect(t, err == .Truncated, "%s cut to %d bytes: %v", c.bytes, end, err)
+			starts += 1
+		}
+	}
+	expect(t, starts > len(cases), "only %d starts", starts)
 }

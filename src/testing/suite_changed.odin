@@ -14,6 +14,7 @@ add_changed_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.changed.report", test_changed_report)
 	add(suite, "cover.changed.not-gated", test_not_gated)
 	add(suite, "cover.changed.command", test_changed_command)
+	add(suite, "cover.changed.one-way", test_changed_one_way)
 	add(suite, "cover.changed.wrong-base", test_changed_wrong_base)
 	add(suite, "cover.changed.unreadable", test_changed_unreadable)
 }
@@ -118,7 +119,7 @@ states_of :: proc(paths: []string, hit: []bool) -> map[string][]cover.Line_State
 	states := make(map[string][]cover.Line_State)
 	for path in paths {
 		list := make([]cover.Line_State, len(hit))
-		for was_hit, i in hit { list[i] = {u32(i + 1), was_hit} }
+		for was_hit, i in hit { list[i] = {u32(i + 1), was_hit, nil} }
 		states[path] = list
 	}
 	return states
@@ -155,10 +156,10 @@ test_changed_report :: proc(t: ^T) {
 	report := cover.collect(states, exclusions, {output = "1 tests: 1 passed"}, {}, {}, changed)
 	// 2 and 3 are one range; 6 is its own, with unchanged lines between.
 	text := written_as(report, false)
-	want := "cover: 2 of 5 changed lines (40.0%) in 1 files, 1 excluded\ntests: exit 0: 1 tests: 1 passed\nsrc/a.odin: 3 of 5 missed: 2-3, 6\n"
+	want := "cover: 2 of 5 changed lines (40.0%), no branches in 1 files, 1 excluded\ntests: exit 0: 1 tests: 1 passed\nsrc/a.odin: 3 of 5 missed: 2-3, 6\n"
 	expect(t, text == want, "got:\n%s\nwant:\n%s", text, want)
 	json := written_as(report, true)
-	expect(t, strings.has_prefix(json, `{"changed":true,"lines":5,"hit":2,"excluded":1,"files":1,"not_gated":{"lines":0,"hit":0},`) && strings.contains(json, `{"file":"src/a.odin","gated":true,"lines":5,"hit":2,"missed":[[2,3],[6,6]]}`), "%s", json)
+	expect(t, strings.has_prefix(json, `{"changed":true,"lines":5,"hit":2,"branches":0,"branches_hit":0,"excluded":1,"files":1,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},`) && strings.contains(json, `{"file":"src/a.odin","gated":true,"owed":false,"lines":5,"hit":2,"branches":0,"branches_hit":0,"missed":[[2,3],[6,6]],"missed_branches":[]}`), "%s", json)
 	expect(t, cover.exit_status(report) == 1, "a changed line that did not run passes")
 
 	// Every changed line ran, whatever the others did.
@@ -191,10 +192,10 @@ test_not_gated :: proc(t: ^T) {
 	states := states_of({"src/testing/suite_a.odin", "src/testing/runner.odin", "src/zzz.odin"}, {true, false})
 	report := cover.collect(states, {}, {output = "ok"}, {}, {})
 	text := written_as(report, false)
-	want := "cover: 2 of 4 lines (50.0%) in 2 files, 0 excluded\ntests: exit 0: ok\nnot gated: 1 of 2 lines of the test suites ran\nsrc/testing/runner.odin: 1 of 2 missed: 2\nsrc/zzz.odin: 1 of 2 missed: 2\nsrc/testing/suite_a.odin: 1 of 2 missed: 2 (not gated)\n"
+	want := "cover: 2 of 4 lines (50.0%), no branches in 2 files, 0 excluded\ntests: exit 0: ok\nnot gated: 1 of 2 lines and 0 of 0 branches of the test suites ran\nsrc/testing/runner.odin: 1 of 2 missed: 2\nsrc/zzz.odin: 1 of 2 missed: 2\nsrc/testing/suite_a.odin: 1 of 2 missed: 2 (not gated)\n"
 	expect(t, text == want, "got:\n%s\nwant:\n%s", text, want)
 	json := written_as(report, true)
-	expect(t, strings.has_prefix(json, `{"changed":false,"lines":4,"hit":2,"excluded":0,"files":2,"not_gated":{"lines":2,"hit":1},`) && strings.contains(json, `{"file":"src/testing/suite_a.odin","gated":false,`), "%s", json)
+	expect(t, strings.has_prefix(json, `{"changed":false,"lines":4,"hit":2,"branches":0,"branches_hit":0,"excluded":0,"files":2,"not_gated":{"lines":2,"hit":1,"branches":0,"branches_hit":0},`) && strings.contains(json, `{"file":"src/testing/suite_a.odin","gated":false,`), "%s", json)
 
 	only := states_of({"src/testing/runner.odin"}, {true})
 	only["src/testing/suite_a.odin"] = states_of({"x"}, {false})["x"]
@@ -264,13 +265,13 @@ test_changed_command :: proc(t: ^T) {
 
 	code, out, errors := run_cover(t, "--root", uncovered, "--changed", base, "--budget", "0")
 	expect(t, code == cover.EXIT_FAILED && errors == "", "exit %d\n%s%s", code, out, errors)
-	expect(t, strings.contains(out, " changed lines (") && strings.contains(out, "cmd/aasm/main.odin: 2 of 6 missed: 16-17\n"), "%s", out)
+	expect(t, strings.contains(out, " changed lines (") && strings.contains(out, "cmd/aasm/main.odin: 2 of 6 missed: 16-17; 1 of 2 branches missed: 15 never jumped\n"), "%s", out)
 
 	code, out, errors = run_cover(t, "--root", covered, "--changed", base)
-	expect(t, code == cover.EXIT_OK && strings.has_prefix(out, "cover: 6 of 6 changed lines (100.0%) in 1 files, 0 excluded\n"), "exit %d\n%s%s", code, out, errors)
+	expect(t, code == cover.EXIT_OK && strings.has_prefix(out, "cover: 6 of 6 changed lines (100.0%), 2 of 2 branches (100.0%) in 1 files, 0 excluded\n"), "exit %d\n%s%s", code, out, errors)
 	// Without --changed the branch the base already had fails it.
 	code, out, errors = run_cover(t, "--root", covered, "--budget", "0")
-	expect(t, code == cover.EXIT_FAILED && strings.contains(out, "2 of 12 missed: 8-9\n"), "exit %d\n%s%s", code, out, errors)
+	expect(t, code == cover.EXIT_FAILED && strings.contains(out, "2 of 12 missed: 8-9; 1 of 4 branches missed: 7 never jumped\n"), "exit %d\n%s%s", code, out, errors)
 
 	// The same sources against themselves: no changed line, and it passes.
 	same := small_root(t, "changed-same", program("", "sign(len(os.args))")) or_else ""
@@ -279,7 +280,43 @@ test_changed_command :: proc(t: ^T) {
 
 	added := small_root(t, "changed-added", program("", "sign(len(os.args)), half(8)"), {"cmd/aasm/half.odin", "package main\n\nhalf :: proc(n: int) -> int {\n\treturn n / 2\n}\n"}) or_else ""
 	code, out, errors = run_cover(t, "--root", added, "--changed", base, "--files", "cmd/aasm/half.odin")
-	expect(t, code == cover.EXIT_OK && strings.contains(out, " changed lines (100.0%) in 1 files"), "exit %d\n%s%s", code, out, errors)
+	expect(t, code == cover.EXIT_OK && strings.contains(out, " changed lines (100.0%), no branches in 1 files"), "exit %d\n%s%s", code, out, errors)
+}
+
+// A return of a constant has no code of its own at -o:minimal: when the `if`
+// of CAPPED runs, its return has run too as far as lines go, whichever way
+// the `if` went. Only its branch tells.
+@(private = "file")
+CAPPED :: `capped :: proc(n: int) -> int {
+	if n > 100 {
+		return 100
+	}
+	fmt.println("small")
+	return n
+}
+
+`
+
+// A branch that goes one way only fails the change, though every line ran;
+// the call that takes the other way passes it.
+@(private = "file")
+test_changed_one_way :: proc(t: ^T) {
+	if ODIN_OS != .Windows || ODIN_ARCH != .amd64 {
+		skip(t, "branch coverage runs on Windows x64")
+		return
+	}
+	base := small_root(t, "changed-base", program("", "sign(len(os.args))")) or_else ""
+	one_way := small_root(t, "changed-one-way", program(CAPPED, "sign(len(os.args)), capped(len(os.args))")) or_else ""
+	both_ways := small_root(t, "changed-both-ways", program(CAPPED, "sign(len(os.args)), capped(len(os.args)), capped(101)")) or_else ""
+	if base == "" || one_way == "" || both_ways == "" { return }
+
+	code, out, errors := run_cover(t, "--root", one_way, "--changed", base, "--budget", "0")
+	expect(t, code == cover.EXIT_FAILED && errors == "", "exit %d\n%s%s", code, out, errors)
+	expect(t, strings.has_prefix(out, "cover: 5 of 5 changed lines (100.0%), 1 of 2 branches (50.0%) in 1 files, 0 excluded\n"), "%s", out)
+	expect(t, strings.contains(out, "\ncmd/aasm/main.odin: 1 of 2 branches missed: 15 always jumped\n"), "%s", out)
+
+	code, out, errors = run_cover(t, "--root", both_ways, "--changed", base, "--json")
+	expect(t, code == cover.EXIT_OK && strings.has_prefix(out, `{"changed":true,"lines":5,"hit":5,"branches":2,"branches_hit":2,`), "exit %d\n%s%s", code, out, errors)
 }
 
 @(private = "file")
