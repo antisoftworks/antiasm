@@ -328,8 +328,9 @@ write_attribute :: proc(b: ^strings.Builder, a: Attribute) {
 			strings.write_byte(b, ' ')
 			strings.write_string(b, quote(transmute([]byte)symbol.value))
 		}
-	case .Reads, .Writes:
+	case .Reads, .Writes, .Fp:
 		strings.write_byte(b, ' ')
+		// #fp always has its word; #reads and #writes have none or any, or regions.
 		if w, has := a.word.?; has {
 			strings.write_string(b, w.text)
 			return
@@ -356,8 +357,6 @@ write_attribute :: proc(b: ^strings.Builder, a: Attribute) {
 			strings.write_string(b, ", " if i > 0 else " ")
 			strings.write_string(b, feature.text)
 		}
-	case .Fp:
-		fmt.sbprint(b, "", a.word.?.text)
 	case .Clobber:
 		write_clobbers(b, a.clobbers, " ")
 	}
@@ -532,9 +531,11 @@ assemble :: proc(f: ^Formatter) -> string {
 	return strings.to_string(out)
 }
 
+// The first line written, the module line or a comment above it, never has a
+// blank line before it: print_file opens the module line tight and not blank.
 @(private = "file")
 write_line :: proc(out: ^strings.Builder, blank: bool, indent: int, text, comment: string) {
-	if blank && strings.builder_len(out^) > 0 { strings.write_byte(out, '\n') }
+	if blank { strings.write_byte(out, '\n') }
 	for _ in 0 ..< indent { strings.write_byte(out, '\t') }
 	strings.write_string(out, text)
 	if comment != "" {

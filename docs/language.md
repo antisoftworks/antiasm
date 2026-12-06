@@ -74,6 +74,7 @@ BIN :: u8 0b1010
 NEG :: i32 -12
 HALF :: f64 0.5
 TINY :: f32 1.0e-6
+HUGE :: f64 6.02e+23
 greeting :: rodata "tab\there, quote \", byte \x7F, end\n"
 ```
 

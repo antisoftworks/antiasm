@@ -25,14 +25,18 @@ add_syntax_tests :: proc(suite: ^Suite) {
 	add(suite, "syntax.fmt.layout", test_fmt_layout)
 }
 
-// Layout the examples do not show: an export name, a scale of 0x1, two
-// comments that would share a line, and a string with UTF-8 in it; and the
-// \x escape for a byte that is not UTF-8.
+// Layout the examples do not show: an export name, a scale of 0x1 and of
+// 0b01, two comments that would share a line, comment lines in groups, and a
+// string with UTF-8 in it; and the \x escape for a byte that is not UTF-8.
 @(private = "file")
 test_fmt_layout :: proc(t: ^T) {
 	formats_to(t, "export", "module m\n\nf :: fn() #export \"f2\" ---\n", "module m\n\nf :: fn()\n\t#export \"f2\"\n\t---\n")
 	formats_to(t, "scale", "module m\n\nf :: fn(b: ptr, i: u64) -> (r: u8) {\n\tmov r, [b + i*0x1]\n\tret\n}\n", "module m\n\nf :: fn(b: ptr, i: u64) -> (r: u8) {\n\tmov r, [b + i]\n\tret\n}\n")
+	formats_to(t, "scale-binary", "module m\n\nf :: fn(b: ptr, i: u64) -> (r: u8) {\n\tmov r, [b + i*0b01]\n\tret\n}\n", "module m\n\nf :: fn(b: ptr, i: u64) -> (r: u8) {\n\tmov r, [b + i]\n\tret\n}\n")
 	formats_to(t, "comments", "module m\n\nf :: fn(a: u8, // one\n\tb: u8) --- // two\n", "module m\n\n// one\nf :: fn(a: u8, b: u8) --- // two\n")
+	// Comment lines in groups: above the module line they close up; above a
+	// declaration a blank line between two groups stays.
+	formats_to(t, "comment-groups", "// a\n\n// b\nmodule m\n\n// c\n\n// d\n// e\nX :: u64 5\n", "// a\n// b\nmodule m\n\n// c\n\n// d\n// e\nX :: u64 5\n")
 	formats_to(t, "utf-8", "module m\n\ns :: rodata \"café\"\n", "module m\n\ns :: rodata \"café\"\n")
 	quoted := syntax.quote({'a', 0xFF, '"'}, context.temp_allocator)
 	expect(t, quoted == `"a\xFF\""`, "quoted as %s", quoted)

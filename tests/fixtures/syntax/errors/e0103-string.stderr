@@ -1,0 +1,8 @@
+e0103-string.aasm:1:9: error E0103: file has 4 carriage returns; lines end in LF
+1 | module m�
+  |         ^
+fix: 4 edits
+  delete 1:9-1:10
+  delete 2:1-2:2
+  delete 3:15-3:16
+  delete 3:18-3:19
