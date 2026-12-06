@@ -1,0 +1,4 @@
+module m
+
+X :: u8 +
+Y :: u8

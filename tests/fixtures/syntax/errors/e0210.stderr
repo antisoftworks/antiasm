@@ -1,0 +1,19 @@
+e0210.aasm:1:8: error E0210: fn is a reserved word and cannot be a name
+1 | module fn
+  |        ^^
+e0210.aasm:3:1: error E0210: rax is a reserved word and cannot be a name
+3 | rax :: u8 1
+  | ^^^
+note: e0210.aasm:3:1: rest of rax not checked
+e0210.aasm:5:9: error E0210: r8d is a reserved word and cannot be a name
+5 | f :: fn(r8d: u8) ---
+  |         ^^^
+note: e0210.aasm:5:1: rest of f not checked
+e0210.aasm:7:9: error E0210: xmm31 is a reserved word and cannot be a name
+7 | g :: fn(xmm31: u8) ---
+  |         ^^^^^
+note: e0210.aasm:7:1: rest of g not checked
+e0210.aasm:9:9: error E0210: k7 is a reserved word and cannot be a name
+9 | h :: fn(k7: u8) ---
+  |         ^^
+note: e0210.aasm:9:1: rest of h not checked

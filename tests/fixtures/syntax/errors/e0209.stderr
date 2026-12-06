@@ -1,0 +1,11 @@
+e0209.aasm:4:14: error E0209: L0 clause in is out of order or repeated; order: in, out, scratch, clobber
+4 |     x64 [out s; in p] {
+  |                 ^^
+fix: replace 4:7-4:18 with "in p; out s"
+4 |     x64 [in p; out s] {
+  |          +++++++++++
+note: e0209.aasm:3:1: rest of f not checked
+e0209.aasm:10:13: error E0209: L0 clause in is out of order or repeated; order: in, out, scratch, clobber
+10 |     x64 [in p; in p] {
+   |                ^^
+note: e0209.aasm:9:1: rest of g not checked

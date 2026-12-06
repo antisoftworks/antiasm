@@ -1,0 +1,11 @@
+module registers
+
+widths :: fn(a: u8, b: i16, c: u64, d: ptr) -> (r: u64) [x: u32, y: i64, buf: slot [64]u8, v: slot u32] {
+	movzx x, a
+	movsx y, b
+	bitcast r, y
+	add.wrap r, c
+	mov.u32 [v], 0
+	mov.u8 [buf + 63], 0
+	ret
+}

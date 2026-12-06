@@ -1,0 +1,6 @@
+e0203-end.aasm:4:1: error E0203: use line after a declaration; use lines follow the module line
+4 | use t "t.aasm"
+  | ^^^^^^^^^^^^^^
+fix: 2 edits
+  insert "use t \"t.aasm\"\n" at 2:1
+  delete 4:1-4:15

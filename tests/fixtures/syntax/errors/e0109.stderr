@@ -1,0 +1,6 @@
+e0109.aasm:2:9: error E0109: 0x literal has no digits
+2 | X :: u8 0x
+  |         ^^
+e0109.aasm:3:9: error E0109: 0b literal has no digits
+3 | Y :: u8 0b2
+  |         ^^

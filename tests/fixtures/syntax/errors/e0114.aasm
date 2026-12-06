@@ -1,0 +1,8 @@
+module m
+
+f :: fn()
+	# entry
+	{
+. loop:
+	ret
+}

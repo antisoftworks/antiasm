@@ -1,0 +1,5 @@
+e0204.aasm:3:15: error E0204: ( is not closed
+3 | f :: fn(a: u8 {
+  |               ^
+note: e0204.aasm:3:8: opened here
+note: e0204.aasm:3:1: rest of f not checked

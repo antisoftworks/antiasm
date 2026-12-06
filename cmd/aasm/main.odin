@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 
 import "../../src/cover"
+import "../../src/syntax"
 import "../../src/testing"
 import "../../src/toolchain"
 
@@ -34,10 +35,13 @@ usage:
       lines are left out with "// cover: off (REASON)", REASON being one of
       other platform, allocation failure, hardware fault; the test suites
       (src/testing/suite_*.odin) are measured and not gated (docs/QUALITY.md)
+  aasm fmt FILE               FILE in the one canonical layout, on standard output;
+                              its diagnostics, if any, on standard error
   aasm help                   this text
 
 exit status: 0 done, 1 a test failed (aasm cover: or a gated line did not run,
-or a marker is wrong), 2 wrong use or no test matches`
+or a marker is wrong; aasm fmt: the file has errors), 2 wrong use, no test
+matches, or a file that cannot be read`
 
 main :: proc() {
 	os.exit(dispatch(os.args[1:]))
@@ -63,6 +67,8 @@ dispatch :: proc(args: []string) -> int {
 		return testing.EXIT_OK
 	case "test":
 		return testing.command(args[1:], pin, VERSION, os.to_stream(os.stdout), os.to_stream(os.stderr), context.temp_allocator)
+	case "fmt":
+		return syntax.command(args[1:], os.to_stream(os.stdout), os.to_stream(os.stderr), context.temp_allocator)
 	case "cover":
 		return cover.command(args[1:], pin, os.to_stream(os.stdout), os.to_stream(os.stderr))
 	}

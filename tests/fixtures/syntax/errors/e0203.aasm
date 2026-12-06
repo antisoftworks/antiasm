@@ -1,0 +1,4 @@
+module m
+
+X :: u8 1
+use t "t.aasm"

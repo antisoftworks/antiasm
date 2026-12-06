@@ -1,0 +1,8 @@
+module m
+
+f :: fn() {
+	x64 [clobber flags] {
+		call g()
+	}
+	ret
+}

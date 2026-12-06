@@ -1,0 +1,10 @@
+module lex_literals
+
+// Literals of every kind.
+DEC :: u64 4096
+HEX :: u32 0xFFFFFFF5
+BIN :: u8 0b1010
+NEG :: i32 -12
+HALF :: f64 0.5
+TINY :: f32 1.0e-6
+greeting :: rodata "tab\there, quote \", byte \x7F, end\n"

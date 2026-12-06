@@ -1,0 +1,9 @@
+module app
+use text "lib/text.aasm"
+
+main :: fn() -> (code: u32)
+	#entry
+	{
+	call code, text.count_lines(nil, 0)
+	ret
+}

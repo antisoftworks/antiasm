@@ -1,0 +1,12 @@
+e0113.aasm:2:15: error E0113: control byte 0x09 in a string
+2 | s :: rodata "a    b�"
+  |               ^^^^
+fix: replace 2:15-2:16 with "\\x09"
+2 | s :: rodata "a\x09b�"
+  |               ++++
+e0113.aasm:2:17: error E0113: control byte 0x7F in a string
+2 | s :: rodata "a    b�"
+  |                    ^
+fix: replace 2:17-2:18 with "\\x7F"
+2 | s :: rodata "a    b\x7F"
+  |                    ++++

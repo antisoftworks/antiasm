@@ -1,0 +1,14 @@
+module sum
+
+sum_u32 :: fn(p: ptr, n: u64) -> (s: u32) [i: u64, x: u32] {
+	mov s, 0
+	mov i, 0
+	jae i, n, .done
+.loop:
+	mov x, [p + i*4]
+	add.wrap s, x
+	add.wrap i, 1
+	jb i, n, .loop
+.done:
+	ret
+}

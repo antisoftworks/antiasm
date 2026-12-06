@@ -1,0 +1,12 @@
+e0110.aasm:2:10: error E0110: float literal 1. needs a digit after the point
+2 | X :: f64 1.
+  |          ^^
+fix: insert "0" at 2:12
+2 | X :: f64 1.0
+  |            +
+e0110.aasm:3:10: error E0110: float literal 2. needs a digit after the point
+3 | Y :: f64 2.e5
+  |          ^^
+fix: insert "0" at 3:12
+3 | Y :: f64 2.0e5
+  |            +

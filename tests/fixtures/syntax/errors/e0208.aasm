@@ -1,0 +1,5 @@
+module m
+
+f :: fn() #size 8 ---
+
+d :: data #cpu avx2 u8 0

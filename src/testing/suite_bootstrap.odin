@@ -71,7 +71,6 @@ run_sample :: proc(t: ^T, tests: []Test, filter: string) -> (code: int, output: 
 	return code, strings.to_string(b)
 }
 
-@(private = "file")
 has :: proc(t: ^T, output: string, parts: ..string) {
 	for part in parts {
 		expect(t, strings.contains(output, part), "output lacks %q:\n%s", part, output)
@@ -168,13 +167,11 @@ test_cli_no_own_path :: proc(t: ^T) {
 
 // The command line, run as a person runs it.
 
-@(private = "file")
 aasm :: proc(t: ^T, args: ..string) -> process.Result {
 	return aasm_in(t, "", ..args)
 }
 
 // The same, run in directory.
-@(private = "file")
 aasm_in :: proc(t: ^T, directory: string, args: ..string) -> process.Result {
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, t.exe)
@@ -185,13 +182,11 @@ aasm_in :: proc(t: ^T, directory: string, args: ..string) -> process.Result {
 	return result
 }
 
-@(private = "file")
 exits :: proc(t: ^T, result: process.Result, code: int, parts: ..string) {
 	expect(t, result.code == code, "exit code: expected %d, got %d\n%s", code, result.code, result.output)
 	has(t, result.output, ..parts)
 }
 
-@(private = "file")
 needs_processes :: proc(t: ^T) -> bool {
 	if ODIN_OS != .Windows {
 		skip(t, "running programs comes with this target's qualification")

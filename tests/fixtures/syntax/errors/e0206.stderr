@@ -1,0 +1,25 @@
+e0206.aasm:5:2: error E0206: attribute #cpu is written twice
+5 |     #cpu avx2
+  |     ^^^^^^^^^
+fix: delete 5:1-6:1
+5 |     #cpu avx2
+  | -------------
+note: e0206.aasm:3:1: rest of f not checked
+e0206.aasm:8:21: error E0206: attribute #cpu is written twice
+8 | g :: fn() #cpu avx2 #cpu fma ---
+  |                     ^^^^^^^^
+note: e0206.aasm:8:1: rest of g not checked
+e0206.aasm:10:21: error E0206: attribute #cpu is written twice
+10 | h :: fn() #cpu avx2 #cpu avx2 ---
+   |                     ^^^^^^^^^
+fix: delete 10:20-10:30
+10 | h :: fn() #cpu avx2 #cpu avx2 ---
+   |                    ----------
+note: e0206.aasm:10:1: rest of h not checked
+e0206.aasm:14:2: error E0206: attribute #writes is written twice
+14 |     #writes none // twice
+   |     ^^^^^^^^^^^^
+fix: delete 14:1-14:14
+14 |     #writes none // twice
+   | ----------------
+note: e0206.aasm:12:1: rest of k not checked

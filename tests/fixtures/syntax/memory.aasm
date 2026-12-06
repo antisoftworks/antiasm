@@ -1,0 +1,28 @@
+module memory
+
+Buf :: layout #size 32 #align 8 {
+	data: ptr @0,
+	len: u64 @8,
+	cap: u64 @16,
+	flags: u32 @24,
+}
+
+table :: rodata u16 [10, 20, 30, 40]
+total :: data u64 0
+
+push_byte :: fn(b: ptr, v: u8) -> (ok: u8) [d: ptr, n: u64, c: u64, w: u64] {
+	mov n, [b + Buf.len]
+	mov c, [b + Buf.cap]
+	setb ok, n, c
+	jz ok, .full
+	mov d, [b + Buf.data]
+	mov [d + n], v
+	add.wrap n, 1
+	mov [b + Buf.len], n
+	mov.u32 [b + Buf.flags], 0
+	movzx.u16 w, [table + 6]
+	lea d, [d + n*2 - 1]
+	mov [total], w
+.full:
+	ret
+}

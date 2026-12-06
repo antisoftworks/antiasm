@@ -1,0 +1,16 @@
+module divmod
+
+divmod :: fn(a: u64, b: u64) -> (q: u64, r: u64) {
+	mov q, a
+	div q, b
+	mov r, a
+	rem r, b
+	ret
+}
+
+use_both :: fn(x: u64) -> (s: u64) [q: u64, r: u64] {
+	call (q, r), divmod(x, 10)
+	mov s, q
+	add.wrap s, r
+	ret
+}

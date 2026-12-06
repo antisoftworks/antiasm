@@ -1,0 +1,13 @@
+module m
+
+f :: fn(p: ptr) -> (s: u32) {
+	x64 [out s; in p] {
+	}
+	ret
+}
+
+g :: fn(p: ptr) {
+	x64 [in p; in p] {
+	}
+	ret
+}

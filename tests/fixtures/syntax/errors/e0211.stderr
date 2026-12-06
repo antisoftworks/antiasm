@@ -1,0 +1,4 @@
+e0211.aasm:3:1: error E0211: if is kept for a later version and is not in v0
+3 | if :: u8 1
+  | ^^
+note: e0211.aasm:3:1: rest of if not checked

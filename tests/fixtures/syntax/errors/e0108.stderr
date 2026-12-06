@@ -1,0 +1,12 @@
+e0108.aasm:2:10: error E0108: integer literal 1_000_000 has a _ separator, not in v0
+2 | X :: u64 1_000_000
+  |          ^^^^^^^^^
+fix: 2 edits
+  delete 2:11-2:12
+  delete 2:15-2:16
+e0108.aasm:3:10: error E0108: integer literal 0xFF_FF has a _ separator, not in v0
+3 | Y :: u16 0xFF_FF
+  |          ^^^^^^^
+fix: delete 3:14-3:15
+3 | Y :: u16 0xFF_FF
+  |              -

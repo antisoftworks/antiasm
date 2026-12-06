@@ -660,7 +660,7 @@ Spacing
 14. One space after every `,` and `;`, none before. `name: type` has no space before `:` and one after.
 15. One space on each side of `->`, `=` and of binary `+` and `-`. No space around `*`. No space inside `( )` and `[ ]`. A region is `a[0 : n*4]`, with one space on each side of its `:`.
 16. One space between a mnemonic and its first operand. `@` in a field has one space before it and none after: `len: u64 @8`.
-17. A trailing comment stands one space after the code. A comment line takes the indentation of the line below it.
+17. A trailing comment stands one space after the code. A comment line takes the indentation of the line below it. A comment inside a construct that `fmt` joins onto one line (a function header, a list in `( )` or `[ ]`) ends that line; when two would end the same line, the earlier one stands above it.
 
 Spelling
 
