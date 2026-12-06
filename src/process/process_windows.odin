@@ -100,7 +100,10 @@ command_line :: proc(command: []string, allocator := context.allocator) -> strin
 // or in this program's working folder when that is "".
 // ok is false when it could not be started.
 start :: proc(command: []string, debug: bool, directory := "") -> (child: Child, ok: bool) {
-	temp := os.temp_dir(context.temp_allocator) or_else "."
+	// The system's folder for temporary files, which Windows can fail to name
+	// ("" with no error).
+	temp, temp_err := os.temp_dir(context.temp_allocator)
+	if temp_err != nil || temp == "" { return }
 	capture, create_err := os.create_temp_file(temp, "aasm-*.out")
 	if create_err != nil { return }
 	child.capture = capture

@@ -105,6 +105,8 @@ test_runner_root :: proc(t: ^T) {
 	expect(t, ok && root == t.root, "from %s the root is %q, not %q", below, root, t.root)
 	// Longer than any path Windows makes whole: no root, and no error past it.
 	too_long := strings.repeat("a", 40_000, context.temp_allocator)
+	_, absolute_err := os.get_absolute_path(too_long, context.temp_allocator)
+	expect(t, absolute_err != nil, "Windows makes a path of 40000 letters whole: the test does not reach the error")
 	root, ok = toolchain.find_root(too_long, context.temp_allocator)
 	expect(t, !ok, "a path of 40000 letters has the root %q", root)
 }

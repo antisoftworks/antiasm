@@ -33,6 +33,7 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.trace.time-limit-busy", test_trace_time_limit_busy)
 	add(suite, "cover.trace.cannot-start", test_trace_cannot_start)
 	add(suite, "cover.trace.bad-breakpoint", test_trace_bad_breakpoint)
+	add(suite, "cover.trace.faults", test_trace_faults)
 	add(suite, "cover.command.arguments", test_command_arguments)
 	add(suite, "cover.command.wrong-use", test_command_wrong_use)
 	add(suite, "cover.command.wrong-marker", test_command_wrong_marker)
@@ -170,6 +171,13 @@ test_report_collect :: proc(t: ^T) {
 	// 2, 4 and 6 are one range, with no line of code between them; 8 is excluded.
 	expect(t, report.files[0].path == "src/a.odin" && slice.equal(report.files[0].missed, []cover.Line_Range{{2, 6}, {10, 10}}), "a: %v", report.files[0])
 	expect(t, report.files[1].path == "src/b.odin" && len(report.files[1].missed) == 0, "b: %v", report.files[1])
+
+	// A range ends at an excluded line: with 9 not run as well, 6 and 10 are
+	// still two ranges around 8.
+	not_9 := make(map[string][]cover.Line_State, context.temp_allocator)
+	not_9["src/a.odin"] = {{1, true}, {2, false}, {4, false}, {6, false}, {8, false}, {9, false}, {10, false}}
+	across := cover.collect(not_9, exclusions, trace, table, chosen)
+	expect(t, slice.equal(across.files[0].missed, []cover.Line_Range{{2, 6}, {9, 10}}), "across 8: %v", across.files[0].missed)
 	expect(t, report.summary == "2 tests: 2 passed" && report.crash_at == "src/a.odin:4", "summary %q, crash at %q", report.summary, report.crash_at)
 
 	// A crash in a file that does not count, and one outside the image.
@@ -449,6 +457,22 @@ test_trace_bad_breakpoint :: proc(t: ^T) {
 	expect(t, err == .Cannot_Set_Breakpoints, "error %v", err)
 }
 
+// Each call of the debugger that fails gives its error, and the program is
+// stopped.
+@(private = "file")
+test_trace_faults :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	cases := [?]struct {
+		fault: cover.Fault,
+		want:  cover.Trace_Error,
+	}{{.Write_Code, .Cannot_Set_Breakpoints}, {.Restore_Code, .Cannot_Resume}, {.Read_Registers, .Cannot_Resume}, {.Write_Registers, .Cannot_Resume}}
+	for c in cases {
+		_, err := cover.trace({k.exe}, k.points, 30_000, context.temp_allocator, {c.fault})
+		expect(t, err == c.want, "%v: error %v, not %v", c.fault, err, c.want)
+	}
+}
+
 // The command.
 
 @(private = "file")
@@ -536,8 +560,8 @@ test_command_wrong_marker :: proc(t: ^T) {
 	if !made { return }
 	refused(t, cover_command(t, "--root", root), cover.EXIT_FAILED, `src/b/b.odin:2: unknown reason "too hard"`)
 }
+
 // An environment variable as it was before a test set it.
-// The toolchain folder as it was before a test set it.
 @(private = "file")
 restore_env :: proc(name, old: string) {
 	if old == "" {
@@ -547,8 +571,9 @@ restore_env :: proc(name, old: string) {
 	}
 }
 
+// With no locked compiler the command stops before building, and a file that
+// is not Odin is not read for markers on the way there.
 @(private = "file")
-// A file that is not Odin is not read for markers.
 test_command_no_compiler :: proc(t: ^T) {
 	root, made := small_root(t, "no-compiler", {"src/notes.txt", "// cover: off (not source)\n"})
 	if !made { return }
@@ -709,6 +734,14 @@ test_run_no_capture :: proc(t: ^T) {
 	_, started := process.run({k.exe}, 30_000, context.temp_allocator)
 	restore_env("TMP", old)
 	expect(t, !started, "started with no folder for its output")
+
+	// With no memory to name the folder, the same.
+	failing := Failing_Allocator{backing = context.temp_allocator}
+	run_allocator := context.temp_allocator
+	context.temp_allocator = failing_allocator(&failing)
+	_, started = process.run({k.exe}, 30_000, run_allocator)
+	context.temp_allocator = run_allocator
+	expect(t, !started, "started with no memory to name the folder for its output")
 }
 
 // What a program wrote, which cannot be read with no memory, is an error,

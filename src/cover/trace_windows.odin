@@ -124,12 +124,13 @@ Debugger :: struct {
 	trace:     ^Trace,
 	debuggees: map[u32]^Debuggee,
 	exited:    bool, // the traced program ended
+	faults:    Faults,
 }
 
 // Runs command with a one-time breakpoint at each of points (by rva, each once)
 // of its image, and stops it after timeout_ms, however many debug events it
-// makes.
-trace :: proc(command: []string, points: []Breakpoint, timeout_ms: u32, allocator := context.allocator) -> (result: Trace, err: Trace_Error) {
+// makes. faults are the calls made to fail, for the tests.
+trace :: proc(command: []string, points: []Breakpoint, timeout_ms: u32, allocator := context.allocator, faults := Faults{}) -> (result: Trace, err: Trace_Error) {
 	// One block for both, so it is all or nothing.
 	flags, alloc_err := make([]bool, 2 * len(points), allocator)
 	if alloc_err != nil { return {}, .Out_Of_Memory }
@@ -148,6 +149,7 @@ trace :: proc(command: []string, points: []Breakpoint, timeout_ms: u32, allocato
 		points    = points,
 		trace     = &result,
 		debuggees = make(map[u32]^Debuggee, context.temp_allocator),
+		faults    = faults,
 	}
 	deadline := time.tick_add(time.tick_now(), time.Duration(timeout_ms) * time.Millisecond)
 	grace := time.tick_add(deadline, process.GRACE_MS * time.Millisecond)
@@ -221,7 +223,7 @@ exception :: proc(d: ^Debugger, debuggee: ^Debuggee, event: ^Debug_Event) -> (st
 			d.trace.hit[index] = true
 			// Code that holds an INT3 of its own stops there as it would without us.
 			if debuggee.original[index] != INT3 {
-				if !resume_at(debuggee, event.thread_id, address, debuggee.original[index]) { return DBG_CONTINUE, .Cannot_Resume }
+				if !resume_at(debuggee, event.thread_id, address, debuggee.original[index], d.faults) { return DBG_CONTINUE, .Cannot_Resume }
 				return DBG_CONTINUE, .None
 			}
 		} else if !debuggee.loader_break {
@@ -268,21 +270,21 @@ insert :: proc(d: ^Debugger, debuggee: ^Debuggee, root: bool) -> Trace_Error {
 		debuggee.original[i] = code[point.rva - first]
 		code[point.rva - first] = INT3
 	}
-	if !win.WriteProcessMemory(debuggee.process, at, raw_data(code), uint(len(code)), nil) { return .Cannot_Set_Breakpoints }
+	if .Write_Code in d.faults || !win.WriteProcessMemory(debuggee.process, at, raw_data(code), uint(len(code)), nil) { return .Cannot_Set_Breakpoints }
 	FlushInstructionCache(debuggee.process, at, uint(len(code)))
 	return .None
 }
 
 // Puts the code's byte back and moves the thread back onto it.
 @(private = "file")
-resume_at :: proc(debuggee: ^Debuggee, thread_id: u32, address: u64, original: byte) -> bool {
+resume_at :: proc(debuggee: ^Debuggee, thread_id: u32, address: u64, original: byte, faults: Faults) -> bool {
 	at := rawptr(uintptr(address))
 	restored := original
-	if !win.WriteProcessMemory(debuggee.process, at, &restored, 1, nil) { return false }
+	if .Restore_Code in faults || !win.WriteProcessMemory(debuggee.process, at, &restored, 1, nil) { return false }
 	FlushInstructionCache(debuggee.process, at, 1)
 	thread := debuggee.threads[thread_id]
 	registers := Aligned_Context{c = {ContextFlags = CONTEXT_CONTROL}}
-	if !win.GetThreadContext(thread, &registers.c) { return false }
+	if .Read_Registers in faults || !win.GetThreadContext(thread, &registers.c) { return false }
 	registers.Rip = address
-	return bool(win.SetThreadContext(thread, &registers.c))
+	return .Write_Registers not_in faults && bool(win.SetThreadContext(thread, &registers.c))
 }

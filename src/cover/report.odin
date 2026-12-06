@@ -34,6 +34,17 @@ Breakpoint :: struct {
 	rva, size: u32,
 }
 
+// Calls of the debugger a test makes fail, to see that what follows is right,
+// as SQLite's tests do with its file system calls. They cannot fail on their
+// own while the program runs under the debugger.
+Fault :: enum u8 {
+	Write_Code, // putting the breakpoints in
+	Restore_Code, // putting a byte back under a breakpoint reached
+	Read_Registers, // of the thread stopped there
+	Write_Registers, // moving that thread back onto the byte
+}
+Faults :: bit_set[Fault;u8]
+
 Trace_Error :: enum u8 {
 	None,
 	Cannot_Start,
@@ -176,10 +187,11 @@ collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclus
 	for path, lines in states {
 		file := File_Report{path = path}
 		missed := make([dynamic]Line_Range)
-		last_counted: u32
+		last_counted: u32 // the line before this one with code, 0 when it was excluded
 		for state in lines {
 			if excluded(exclusions[path], int(state.line)) {
 				file.excluded += 1
+				last_counted = 0 // a range does not run across it
 				continue
 			}
 			file.lines += 1
