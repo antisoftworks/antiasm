@@ -1,0 +1,50 @@
+module leaf
+
+ANSWER :: u32 42
+
+answer :: fn() -> (code: u32)
+	#entry
+	{
+	mov code, ANSWER
+	ret
+}
+
+four :: fn(a: u64, b: u64, c: u64, d: u64) -> (r: u64) {
+	mov r, a
+	add.wrap r, b
+	sub.wrap r, c
+	add.wrap r, d
+	ret
+}
+
+widths :: fn(a: u8, b: u16, c: i32, d: ptr) -> (r: u16) [x: u8, y: i32, z: ptr, w: i64] {
+	mov x, a
+	add.trap x, 200
+	mov r, b
+	sub.wrap r, 0xFFFF
+	mov y, c
+	add.trap y, -1
+	mov z, d
+	mov w, 0x123456789
+	add.wrap w, 0x7FFFFFFF
+	sub.trap w, 0x80000000
+	add.wrap w, -2147483648
+	ret
+}
+
+crowded :: fn() -> (r: u64) [a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64] {
+	mov a, 1
+	mov b, 2
+	mov c, 3
+	mov d, 4
+	mov e, 5
+	mov f, 6
+	mov g, 7
+	mov r, a
+	add.wrap r, g
+	ret
+}
+
+nothing :: fn(p: ptr) {
+	ret
+}

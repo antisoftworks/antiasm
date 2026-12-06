@@ -6,6 +6,10 @@ call_returning_u32 :: proc(code: []byte) -> (value: u32, ok: bool) {
 	return
 }
 
+call_at :: proc(code: []byte, entry: int, addresses: []Address, args: [4]u64) -> (value: u64, ok: bool) {
+	return
+}
+
 system_checksum :: proc(image: []byte) -> (sum: u32, ok: bool) {
 	return
 }

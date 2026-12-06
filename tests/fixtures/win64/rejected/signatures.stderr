@@ -1,0 +1,15 @@
+signatures.aasm:3:13: error E0905: the f64 register x is not supported by this aasm yet
+3 | scale :: fn(x: f64, n: u32) -> (y: f32)
+  |             ^
+signatures.aasm:3:33: error E0905: the f32 register y is not supported by this aasm yet
+3 | scale :: fn(x: f64, n: u32) -> (y: f32)
+  |                                 ^
+signatures.aasm:6:40: error E0905: a fifth parameter (Win64 passes it on the stack) is not supported by this aasm yet
+6 | five :: fn(a: u8, b: u8, c: u8, d: u8, e: u8) {
+  |                                        ^
+signatures.aasm:15:34: error E0905: a second result (Win64 returns one, in rax) is not supported by this aasm yet
+15 | split :: fn(x: u64) -> (lo: u32, hi: u32) {
+   |                                  ^^
+signatures.aasm:21:15: error E0905: the v128 register v is not supported by this aasm yet
+21 | wide :: fn() [v: v128] {
+   |               ^

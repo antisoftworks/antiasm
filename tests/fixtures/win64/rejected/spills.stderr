@@ -1,0 +1,6 @@
+spills.aasm:3:129: error E0905: spilling register n to the stack is not supported by this aasm yet
+3 | ...4) -> (r: u64) [e: u64, f: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64, n: u64] {
+  |                                                                                            ^
+spills.aasm:13:81: error E0905: spilling register i to the stack is not supported by this aasm yet
+13 | caller :: fn() [a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64] {
+   |                                                                                 ^

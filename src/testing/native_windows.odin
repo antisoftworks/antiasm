@@ -47,16 +47,31 @@ forbid_dynamic_code :: proc() -> bool {
 // Calls code as a function of the Windows x64 "c" convention that takes
 // nothing and returns a u32. A fixture that faults takes the process with it.
 call_returning_u32 :: proc(code: []byte) -> (value: u32, ok: bool) {
+	result, called := call_at(code, 0, nil, {})
+	return u32(result), called
+}
+
+// Calls code, entered at the offset entry, as a function of the Windows x64
+// "c" convention that takes four u64 and returns a u64; a function of fewer
+// parameters or narrower ones reads only what it takes of RCX, RDX, R8, R9
+// and RAX. Each address is first written as the 8 bytes at its place: where
+// code is, plus its offset.
+call_at :: proc(code: []byte, entry: int, addresses: []Address, args: [4]u64) -> (value: u64, ok: bool) {
 	if len(code) == 0 { return }
 	memory := win.VirtualAlloc(nil, uint(len(code)), win.MEM_COMMIT | win.MEM_RESERVE, win.PAGE_READWRITE)
 	if memory == nil { return }
 	defer win.VirtualFree(memory, 0, win.MEM_RELEASE)
 
 	mem.copy(memory, raw_data(code), len(code))
+	bytes := ([^]byte)(memory)
+	for a in addresses {
+		target := u64(uintptr(memory)) + u64(a.offset)
+		mem.copy(&bytes[a.place], &target, 8)
+	}
 	old: win.DWORD
 	if !win.VirtualProtect(memory, uint(len(code)), win.PAGE_EXECUTE_READ, &old) { return }
 	FlushInstructionCache(win.GetCurrentProcess(), memory, uint(len(code)))
 
-	function := cast(proc "c" () -> u32)memory
-	return function(), true
+	function := cast(proc "c" (a, b, c, d: u64) -> u64)rawptr(&bytes[entry])
+	return function(args[0], args[1], args[2], args[3]), true
 }
