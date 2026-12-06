@@ -166,8 +166,8 @@ test_interp_call_results :: proc(t: ^T) {
 	gives(t, "wide(7, 0xFFFB)", wide, 1, 9, 5)
 }
 
-// ERR-5: a call of a function written with --- ends the run as unmodelled,
-// naming the callee and the call.
+// ERR-5: a call of a function written with ---, or a run of one, ends the
+// run as unmodelled, naming the callee and the call, if there is one.
 @(private = "file")
 test_interp_unmodelled :: proc(t: ^T) {
 	m, source, ok := checked(t, "interp", "calls.aasm")
@@ -179,6 +179,14 @@ test_interp_unmodelled :: proc(t: ^T) {
 	if !expect(t, is_unmodelled, "reach: %v, want unmodelled", outcome) { return }
 	expect(t, u.callee == function(m, "outside") && u.function == reach && u.instruction == 0, "reach is unmodelled at %v", u)
 	expect(t, source[u.span.start:u.span.end] == "call outside(p)", "unmodelled at %q", source[u.span.start:u.span.end])
+
+	// Run directly, a function written with --- is unmodelled with no call.
+	outside := function(m, "outside")
+	direct := interp.run(m, outside, {0x1000})
+	defer interp.destroy(direct)
+	d, is_direct := direct.(interp.Unmodelled)
+	if !expect(t, is_direct, "outside: %v, want unmodelled", direct) { return }
+	expect(t, d.callee == outside && d.function == -1 && d.instruction == -1 && source[d.span.start:d.span.end] == "outside", "outside is unmodelled at %v", d)
 }
 
 // ERR-7: calls nest to 100,000 frames by default, and to the depth given;
@@ -195,6 +203,18 @@ test_interp_stack_depth :: proc(t: ^T) {
 		if !expect(t, trapped, "depth %d: %v, want a trap", depth, outcome) { continue }
 		expect(t, trap.kind == .Stack && trap.function == forever && trap.instruction == 0, "depth %d traps %v", depth, trap)
 	}
+	// twice calls bump: two frames. A limit of 2 lets the call run; a limit
+	// of 1, or one below 1, which counts as 1, traps at it.
+	twice := function(m, "twice")
+	for depth in ([]int{1, 0, -5}) {
+		outcome := interp.run(m, twice, {200}, depth)
+		defer interp.destroy(outcome)
+		trap, trapped := outcome.(interp.Trap)
+		expect(t, trapped && trap.kind == .Stack && trap.function == twice && trap.instruction == 0, "twice at depth %d: %v, want a stack trap at its first call", depth, outcome)
+	}
+	fits := interp.run(m, twice, {200}, 2)
+	defer interp.destroy(fits)
+	gives(t, "twice(200) at depth 2", fits, 144)
 	expect(t, interp.MAX_DEPTH == 100_000, "the default depth is %d", interp.MAX_DEPTH)
 	expect(t, interp.TRAP_NAMES[.Stack] == "stack" && interp.TRAP_NAMES[.Overflow] == "overflow", "the kinds are spelled %v", interp.TRAP_NAMES)
 }

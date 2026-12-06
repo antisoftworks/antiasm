@@ -40,7 +40,8 @@ Trap :: struct {
 }
 
 // A run reached a function written with --- (semantics.md ERR-5): the
-// function it called, and the call.
+// function it called, and the call. When the function run is itself one,
+// there is no call: function and instruction are -1 and span is its name.
 Unmodelled :: struct {
 	callee:      int,
 	function:    int,
@@ -75,8 +76,12 @@ Frame :: struct {
 // Runs function of module with args, the bits of its parameters in order.
 // The module is one ir.check gave no error for, and args has one value per
 // parameter, zero above its width. The frame of the function run counts as
-// depth 1. The results are allocated with allocator.
+// depth 1, and it always has its frame: a max_depth below 1 counts as 1. The
+// results are allocated with allocator.
 run :: proc(module: ir.Module, function: int, args: []u64, max_depth := MAX_DEPTH, allocator := context.allocator) -> Outcome {
+	if f := module.functions[function]; !f.defined {
+		return Unmodelled{function, -1, -1, f.span}
+	}
 	file := make([dynamic]u64)
 	frames := make([dynamic]Frame)
 	defer delete(file)
@@ -108,7 +113,7 @@ run :: proc(module: ir.Module, function: int, args: []u64, max_depth := MAX_DEPT
 			if !callee.defined {
 				return Unmodelled{ins.callee, frame.function, at, ins.span}
 			}
-			if len(frames) == max_depth {
+			if len(frames) >= max_depth {
 				return trap(.Stack, frame^, at, ins.span, regs[:len(f.registers)], allocator)
 			}
 			// push may move the file, so the caller's registers are found
