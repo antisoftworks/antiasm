@@ -57,13 +57,13 @@ scan_markers :: proc(source: string, allocator := context.allocator) -> (exclusi
 		case c == '\n':
 			new_line(&line, &last_code, &block_end)
 		case c == ' ' || c == '\t' || c == '\r':
-		case c == '/' && i + 1 < len(source) && source[i + 1] == '/':
+		case strings.has_prefix(source[i:], "//"):
 			end := strings.index_byte(source[i:], '\n')
 			if end < 0 { end = len(source) - i }
 			text := strings.trim_space(source[i + 2:i + end])
 			if strings.has_prefix(text, "cover:") { append(&markers, Marker{line, text, last_code[line] >= 0}) }
 			i += end - 1
-		case c == '/' && i + 1 < len(source) && source[i + 1] == '*':
+		case strings.has_prefix(source[i:], "/*"):
 			i = skip_block_comment(source, i, &line, &last_code, &block_end)
 		case:
 			last_code[line] = i

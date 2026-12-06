@@ -13,7 +13,7 @@ path_of :: toolchain.path_of
 @(private)
 locked_compiler :: proc(t: ^T) -> (path: string, ok: bool) {
 	problem: string
-	path, problem = toolchain.compiler(t.pin)
+	path, _, problem = toolchain.compiler(t.pin)
 	return path, expect(t, problem == "", "%s", problem)
 }
 

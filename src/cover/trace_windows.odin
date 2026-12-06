@@ -166,7 +166,7 @@ trace :: proc(command: []string, points: []Breakpoint, procedures: []pdb.Range, 
 		now := time.tick_now()
 		if !result.timed_out && time.tick_diff(now, deadline) <= 0 {
 			result.timed_out = true
-			win.TerminateProcess(child.process, 1)
+			if .Terminate not_in d.faults { win.TerminateProcess(child.process, 1) }
 		}
 		left := time.tick_diff(now, grace if result.timed_out else deadline)
 		if result.timed_out && left <= 0 { break } // it did not end: closing its job ends it

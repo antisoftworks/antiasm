@@ -34,6 +34,10 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.trace.crash-trap", test_trace_crash_trap)
 	add(suite, "cover.trace.time-limit", test_trace_time_limit)
 	add(suite, "cover.trace.time-limit-busy", test_trace_time_limit_busy)
+	add(suite, "cover.trace.time-limit-no-end", test_trace_time_limit_no_end)
+	add(suite, "cover.trace.trap-unwatched", test_trace_trap_unwatched)
+	add(suite, "cover.trace.crash-outside", test_trace_crash_outside)
+	add(suite, "cover.trace.child-crash", test_trace_child_crash)
 	add(suite, "cover.trace.cannot-start", test_trace_cannot_start)
 	add(suite, "cover.trace.bad-breakpoint", test_trace_bad_breakpoint)
 	add(suite, "cover.trace.undecoded", test_trace_undecoded)
@@ -51,6 +55,7 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.command.unreadable", test_command_unreadable)
 	add(suite, "cover.command.this-repository", test_command_this_repository)
 	add(suite, "toolchain.compiler.refused", test_compiler_refused)
+	add(suite, "toolchain.compiler.found", test_compiler_found)
 	add(suite, "toolchain.build.refused", test_build_refused)
 	add(suite, "toolchain.pin.refused", test_pin_refused)
 	add(suite, "process.command-line", test_command_line)
@@ -100,6 +105,14 @@ test_markers_literals :: proc(t: ^T) {
 		"/* a comment\n{ on two lines */\n", // 10 and 11
 	}, context.temp_allocator)
 	exclusions_are(t, source, {{1, 1}, {6, 8}})
+
+	// A "{" with code after it on its line opens no block of that line.
+	exclusions_are(t, "s := S{a, // cover: off (other platform)\n\tb,\n}\n", {{1, 1}})
+	// A "/" that starts no comment, also as the last byte, is code.
+	exclusions_are(t, "a := b / c // cover: off (other platform)\nd := e /", {{1, 1}})
+	// A literal or a block comment that does not end runs to the end.
+	exclusions_are(t, "a() // cover: off (other platform)\ns := \"{ // cover: off (nothing)", {{1, 1}})
+	exclusions_are(t, "a() // cover: off (other platform)\n/* { // cover: off (nothing)", {{1, 1}})
 }
 
 @(private = "file")
@@ -312,6 +325,11 @@ test_report_text :: proc(t: ^T) {
 	report.branches, report.branches_hit = 0, 0
 	report.files = report.files[2:]
 	same(t, written(report, 0, false), strings.concatenate({"cover: 11 of 15 lines (73.3%), no branches in 1 files, 2 excluded\ntests: exit 0: 3 tests: 3 passed, 0 failed, 0 skipped\n", c}, context.temp_allocator))
+	// Nothing to list, with a head over the budget: the head alone, whole.
+	report.files = report.files[:0]
+	alone := "cover: 11 of 15 lines (73.3%), no branches in 0 files, 2 excluded\ntests: exit 0: 3 tests: 3 passed, 0 failed, 0 skipped\n"
+	same(t, written(report, 1, false), alone)
+	same(t, written(report, 1, true), written(report, 0, true))
 
 	owing := strings.concatenate({
 		"cover: 8 of 9 lines (88.8%), no branches in 3 files, 0 excluded\ntests: exit 0: 1 tests: 1 passed\n",
@@ -352,10 +370,10 @@ test_report_json :: proc(t: ^T) {
 	same(t, written(owing_report(), 0, true), owing)
 
 	report.crashed, report.crash_code, report.crash_at = true, 0xC0000005, "0x12"
-	report.summary = "tab\there\x01"
+	report.summary = "tab\there\x01 in C:\\x"
 	report.exit_code = 0xC0000005
 	got := written(report, 1, true)
-	want := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"owed":{"files":0,"branches":0,"branches_hit":0,"paid":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":3}}` + "\n"
+	want := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"owed":{"files":0,"branches":0,"branches_hit":0,"paid":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001 in C:\\x"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":3}}` + "\n"
 	same(t, got, want)
 }
 
@@ -1027,6 +1045,57 @@ test_trace_crash_trap :: proc(t: ^T) {
 	expect_crash(t, "trap", "traps", 0x80000003)
 }
 
+// With no breakpoint of ours, the INT3 after the loader's is the program's own,
+// and its crash.
+@(private = "file")
+test_trace_trap_unwatched :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	result, ran := run_known(t, k, "trap", {})
+	if !ran { return }
+	expect(t, result.crashed && result.crash.code == 0x80000003 && result.exit_code == 0x80000003, "crashed %v with %x, exit %x", result.crashed, result.crash.code, result.exit_code)
+	report := cover.collect({}, {}, result, k.table, k.chosen)
+	want := fmt.tprintf("%s:%d", k.path, marked(k, "traps"))
+	expect(t, report.crash_at == want, "crashed at %s, not %s", report.crash_at, want)
+}
+
+// A call where there is no code faults outside the image, below it at 0 and
+// far above it in the kernel's half: the crash is at that address.
+@(private = "file")
+test_trace_crash_outside :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	for address in ([]u64{0, 0xFFFF_8000_0000_0000}) {
+		result, err := cover.trace({k.exe, "call", fmt.tprintf("%x", address)}, k.points, cover.procedures_of(k.table.ranges, k.points), 30_000, context.temp_allocator)
+		if !expect(t, err == .None, "%x: %s", address, cover.TRACE_ERROR_TEXT[err]) { continue }
+		crash := result.crash
+		expect(t, result.crashed && crash.code == 0xC0000005 && crash.address == address && !crash.in_image, "%x: crashed %v at %x, in the image %v, with %x", address, result.crashed, crash.address, crash.in_image, crash.code)
+		report := cover.collect({}, {}, result, k.table, k.chosen)
+		want := fmt.tprintf("0x%X", address)
+		expect(t, report.crash_at == want, "crashed at %s, not %s", report.crash_at, want)
+	}
+}
+
+// A program it starts that crashes is for it to see: the traced program waits
+// for it and ends well.
+@(private = "file")
+test_trace_child_crash :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	result, err := cover.trace({k.exe, "child", k.exe, "access"}, k.points, cover.procedures_of(k.table.ranges, k.points), 30_000, context.temp_allocator)
+	expect(t, err == .None && !result.crashed && result.exit_code == 0, "error %v, crashed %v at %x, exit %x", err, result.crashed, result.crash.address, result.exit_code)
+}
+
+// A program that does not end when it is stopped at the time limit is left
+// after the grace, and closing its job ends it.
+@(private = "file")
+test_trace_time_limit_no_end :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	result, err := cover.trace({k.exe, "hang"}, k.points, cover.procedures_of(k.table.ranges, k.points), 1000, context.temp_allocator, {.Terminate})
+	expect(t, err == .None && result.timed_out && !result.crashed, "error %v, timed out %v, crashed %v", err, result.timed_out, result.crashed)
+}
+
 // The time limit itself is what is tested: the program waits for ever.
 @(private = "file")
 test_trace_time_limit :: proc(t: ^T) {
@@ -1124,6 +1193,7 @@ test_command_arguments :: proc(t: ^T) {
 		{"--fast", `unknown option "--fast" (aasm help)`},
 		{"a b", "aasm cover takes one filter"},
 		{"--files .", `--files takes a file or folder under the root, such as src/cover, not "."`},
+		{"--files ..", `--files takes a file or folder under the root, such as src/cover, not ".."`},
 		{"--files src/..", `--files takes a file or folder under the root, such as src/cover, not "src/.."`},
 		{"--files ../antiasm", `--files takes a file or folder under the root, such as src/cover, not "../antiasm"`},
 		{"--files /src", `--files takes a file or folder under the root, such as src/cover, not "/src"`},
@@ -1228,6 +1298,15 @@ test_command_nothing_counted :: proc(t: ^T) {
 	if !made { return }
 	ran := cover_command(t, "--root", root, "--files", "docs")
 	expect(t, ran.code == cover.EXIT_FAILED && strings.has_prefix(ran.out, "cover: no lines with code in 0 files, 0 excluded\n"), "exit %d\n%s%s", ran.code, ran.out, ran.errors)
+
+	// Again, into the build folder the first run made, with aasm as it was
+	// built: nothing changed, so it is not built again.
+	exe := path_of(root, "build", "cover", "aasm.exe")
+	before, err := os.stat(exe, context.temp_allocator)
+	if !expect(t, err == nil, "%s: %v", exe, err) { return }
+	again := cover_command(t, "--root", root, "--files", "docs")
+	after, _ := os.stat(exe, context.temp_allocator)
+	expect(t, again == ran && after.modification_time == before.modification_time, "exit %d\n%s%s; built %v, then %v", again.code, again.out, again.errors, before.modification_time, after.modification_time)
 }
 
 // A folder, a source and toolchain.lock that cannot be read, each in turn.
@@ -1399,7 +1478,7 @@ test_run_output_unread :: proc(t: ^T) {
 @(private = "file")
 test_compiler_refused :: proc(t: ^T) {
 	pin := toolchain.Pin{tag = "x", commit = "0000000"}
-	_, problem := toolchain.compiler(pin)
+	_, _, problem := toolchain.compiler(pin)
 	expect(t, problem == "toolchain.lock has no compiler for windows-amd64", "%q", problem)
 
 	root, made := small_root(t, "fake-compiler", {"odin.exe", "not a compiler"})
@@ -1409,6 +1488,18 @@ test_compiler_refused :: proc(t: ^T) {
 	defer restore_env("ANTIASM_TOOLCHAIN", old)
 	pin.platforms = make(map[string]toolchain.Platform_Pin, context.temp_allocator)
 	pin.platforms["windows-amd64"] = {exe = "odin.exe", exe_sha256 = "00"}
-	_, problem = toolchain.compiler(pin)
+	_, _, problem = toolchain.compiler(pin)
 	expect(t, strings.contains(problem, "odin.exe is not the locked compiler\nexpected: 00\nactual:   "), "%q", problem)
+}
+
+// The locked compiler is found with the hash it was checked against.
+@(private = "file")
+test_compiler_found :: proc(t: ^T) {
+	if ODIN_OS != .Windows {
+		skip(t, "the locked compiler is checked on Windows x64")
+		return
+	}
+	path, sha256, problem := toolchain.compiler(t.pin)
+	want := t.pin.platforms["windows-amd64"].exe_sha256
+	expect(t, problem == "" && strings.has_suffix(path, "odin.exe") && sha256 == want, "%q %q, not %q: %q", path, sha256, want, problem)
 }
