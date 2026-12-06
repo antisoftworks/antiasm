@@ -1,0 +1,18 @@
+module m
+
+r8 :: u8 1
+r9d :: u8 1
+r10w :: u8 1
+r11b :: u8 1
+r15 :: u8 1
+xmm0 :: u8 1
+k0 :: u8 1
+r16 :: u8 1
+r8x :: u8 1
+r08 :: u8 1
+r100 :: u8 1
+xmm32 :: u8 1
+xmm1d :: u8 1
+k8 :: u8 1
+k1b :: u8 1
+rbx :: u8 1

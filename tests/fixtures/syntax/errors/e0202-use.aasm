@@ -1,0 +1,4 @@
+use t "t.aasm"
+
+X :: u8 1
+use u "u.aasm"

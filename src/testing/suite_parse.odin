@@ -219,6 +219,19 @@ test_parse_recovery :: proc(t: ^T) {
 		expect(t, len(found) == 1 && found[0].code == c.code && found[0].span.start == c.at, "%q gives %v, expected %v at %d", c.source, found, c.code, c.at)
 	}
 
+	// A repeated attribute on the last line, with no LF after it: the fix
+	// takes its line up to the end of the file.
+	at_end := "module m\n\nf :: fn()\n\t#cpu avx2\n\t#cpu avx2"
+	_, twice := syntax.parse(at_end, context.temp_allocator)
+	line := syntax.Span{strings.last_index_byte(at_end, '\n') + 1, len(at_end)}
+	removed := false
+	if len(twice) == 1 && twice[0].code == .E0206 {
+		if fix, has := twice[0].fix.?; has && fix.certain && len(fix.edits) == 1 {
+			removed = fix.edits[0].span == line && fix.edits[0].text == ""
+		}
+	}
+	expect(t, removed, "a repeated attribute at the end of the file gives %v, expected E0206 with a fix that deletes %v", twice, line)
+
 	// A lexical error stops the file before the parser: its diagnostics only.
 	lexed, lexical := syntax.parse("module m\n\nX :: u8 010\nY :: u8 +\n", context.temp_allocator)
 	expect(t, len(lexical) == 1 && lexical[0].code == .E0107 && len(lexed.decls) == 0, "a lexical error gives %v and %d declarations", lexical, len(lexed.decls))

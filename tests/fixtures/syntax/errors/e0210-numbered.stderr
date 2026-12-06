@@ -1,0 +1,32 @@
+e0210-numbered.aasm:3:1: error E0210: r8 is a reserved word and cannot be a name
+3 | r8 :: u8 1
+  | ^^
+note: e0210-numbered.aasm:3:1: rest of r8 not checked
+e0210-numbered.aasm:4:1: error E0210: r9d is a reserved word and cannot be a name
+4 | r9d :: u8 1
+  | ^^^
+note: e0210-numbered.aasm:4:1: rest of r9d not checked
+e0210-numbered.aasm:5:1: error E0210: r10w is a reserved word and cannot be a name
+5 | r10w :: u8 1
+  | ^^^^
+note: e0210-numbered.aasm:5:1: rest of r10w not checked
+e0210-numbered.aasm:6:1: error E0210: r11b is a reserved word and cannot be a name
+6 | r11b :: u8 1
+  | ^^^^
+note: e0210-numbered.aasm:6:1: rest of r11b not checked
+e0210-numbered.aasm:7:1: error E0210: r15 is a reserved word and cannot be a name
+7 | r15 :: u8 1
+  | ^^^
+note: e0210-numbered.aasm:7:1: rest of r15 not checked
+e0210-numbered.aasm:8:1: error E0210: xmm0 is a reserved word and cannot be a name
+8 | xmm0 :: u8 1
+  | ^^^^
+note: e0210-numbered.aasm:8:1: rest of xmm0 not checked
+e0210-numbered.aasm:9:1: error E0210: k0 is a reserved word and cannot be a name
+9 | k0 :: u8 1
+  | ^^
+note: e0210-numbered.aasm:9:1: rest of k0 not checked
+e0210-numbered.aasm:18:1: error E0210: rbx is a reserved word and cannot be a name
+18 | rbx :: u8 1
+   | ^^^
+note: e0210-numbered.aasm:18:1: rest of rbx not checked
