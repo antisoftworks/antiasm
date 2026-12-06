@@ -1,0 +1,3 @@
+group.aasm:4:10: error E0301: unknown name MISSING
+4 |     mov r, (MISSING)
+  |             ^^^^^^^

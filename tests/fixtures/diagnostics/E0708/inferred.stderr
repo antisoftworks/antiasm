@@ -1,0 +1,4 @@
+inferred.aasm:15:2: error E0708: only_p reads q, outside its #reads
+15 |     call passes(p, q)
+   |     ^^^^^^^^^^^^^^^^^
+note: inferred.aasm:13:2: #reads is here

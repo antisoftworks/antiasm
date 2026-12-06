@@ -1,0 +1,8 @@
+module expressions
+
+f :: fn(a: u64) -> (r: u64) {
+	mov r + 1, a
+	mov r * 2, a
+	mov r, a
+	ret
+}

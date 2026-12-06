@@ -228,11 +228,11 @@ instruction :: proc(l: ^Lowering, ins: ir.Instruction) {
 	f := l.function
 	switch ins.op {
 	case .Mov:
-		d := ins.dests[0].value.(ir.Reg)
+		d := ins.dests[0].reg
 		bits := width(f.registers[d].type)
 		native(l, .MOV, at_width(l.homes[d], bits), operand(l, ins.sources[0].value, bits))
 	case .Add, .Sub:
-		d := ins.dests[0].value.(ir.Reg)
+		d := ins.dests[0].reg
 		type := f.registers[d].type
 		bits := width(type)
 		mnemonic := x64.Mnemonic.ADD if ins.op == .Add else .SUB
@@ -252,7 +252,7 @@ instruction :: proc(l: ^Lowering, ins: ir.Instruction) {
 		}
 		emit(l, Call{ins.callee})
 		for dest in ins.dests {
-			d := dest.value.(ir.Reg)
+			d := dest.reg
 			bits := width(f.registers[d].type)
 			native(l, .MOV, at_width(l.homes[d], bits), at_width(RESULT, bits))
 		}
@@ -272,7 +272,8 @@ instruction :: proc(l: ^Lowering, ins: ir.Instruction) {
 @(private = "file")
 operand :: proc(l: ^Lowering, v: ir.Value, bits: int) -> x64.Operand {
 	if r, is_register := v.(ir.Reg); is_register { return at_width(l.homes[r], bits) }
-	return x64.Immediate(i64(v.(ir.Immediate).bits))
+	#no_type_assert immediate := v.(ir.Immediate) // not a register, so an immediate (ir.Value)
+	return x64.Immediate(i64(immediate.bits))
 }
 
 @(private = "file")

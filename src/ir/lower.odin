@@ -21,7 +21,7 @@ Lowerer :: struct {
 	constants:   [dynamic]Constant_State,
 	working:     [dynamic]string, // the constants being worked out, for E0603
 	functions:   [dynamic]Function,
-	definitions: [dynamic]syntax.Decl, // the declaration of each of functions
+	definitions: [dynamic]Definition, // the declaration of each of functions
 	entry:       Maybe(string), // the function with #entry, once one is seen
 }
 
@@ -32,14 +32,23 @@ Top :: struct {
 	kind:  enum u8 {
 		Constant,
 		Function,
+		Data, // data or rodata
 		Other,
 	},
 	span:  Span, // the name where it is declared
 }
 
+// A function's declaration: what it says, and where it is.
+@(private)
+Definition :: struct {
+	fn:   syntax.Function,
+	span: Span, // the whole declaration
+}
+
 @(private)
 Constant_State :: struct {
-	decl:  syntax.Decl,
+	name:  syntax.Name,
+	decl:  syntax.Constant,
 	type:  Type,
 	state: enum u8 {
 		Waiting,
@@ -97,7 +106,7 @@ lower :: proc(file: syntax.File, source: string, allocator := context.allocator)
 	hold_back(&l, file.decls)
 	constants := make([dynamic]Constant)
 	for c in l.constants {
-		if c.state == .Done { append(&constants, Constant{c.decl.name.text, c.type, c.bits, c.decl.name.span}) }
+		if c.state == .Done { append(&constants, Constant{c.name.text, c.type, c.bits, c.name.span}) }
 	}
 	return {l.module_name, constants[:], l.functions[:]}, l.diagnostics[:]
 }
@@ -116,13 +125,14 @@ declare :: proc(l: ^Lowerer, decls: []syntax.Decl) {
 		case syntax.Constant:
 			top.kind, top.index = .Constant, len(l.constants)
 			top.what = k.type.text
-			append(&l.constants, Constant_State{decl = d, type = type_named(k.type.text)})
+			append(&l.constants, Constant_State{name = d.name, decl = k, type = type_named(k.type.text)})
 		case syntax.Function:
 			top.kind, top.index = .Function, len(l.functions)
 			top.what = "a function"
 			append(&l.functions, Function{name = d.name.text, span = d.name.span})
-			append(&l.definitions, d)
+			append(&l.definitions, Definition{k, d.span})
 		case syntax.Data:
+			top.kind = .Data
 			top.what = "data" if k.writable else "rodata"
 			later(l, top.what, d.name.span)
 		case syntax.Layout:
@@ -142,8 +152,8 @@ declare :: proc(l: ^Lowerer, decls: []syntax.Decl) {
 }
 
 @(private)
-signature :: proc(l: ^Lowerer, f: ^Function, d: syntax.Decl) {
-	fn := d.kind.(syntax.Function)
+signature :: proc(l: ^Lowerer, f: ^Function, d: Definition) {
+	fn := d.fn
 	registers := make([dynamic]Register)
 	add_registers(l, f, &registers, fn.params, .Param)
 	add_registers(l, f, &registers, fn.results, .Result)
@@ -220,17 +230,25 @@ attribute :: proc(l: ^Lowerer, f: ^Function, fn: syntax.Function, a: syntax.Attr
 	case .Writes:
 		f.writes = effect(l, f, a)
 	case .Fp:
-		f.fp = .Reassociate if a.word.?.text == "reassociate" else .Strict
+		f.fp = .Reassociate if word_of(a) == "reassociate" else .Strict
 	case .Align, .Cpu, .Clobber:
 		later(l, syntax.ATTRIBUTE_NAMES[a.kind], a.span)
 	}
 }
 
+// The word of an attribute, or "" when it has none: #reads and #writes may
+// have none, #fp always has its mode, strict or reassociate.
+@(private)
+word_of :: proc(a: syntax.Attribute) -> string {
+	if word, said := a.word.?; said { return word.text }
+	return ""
+}
+
 @(private)
 effect :: proc(l: ^Lowerer, f: ^Function, a: syntax.Attribute) -> Effect {
 	e := Effect{declared = true, span = a.span}
-	if word, said := a.word.?; said {
-		e.any = word.text == "any"
+	if word := word_of(a); word != "" {
+		e.any = word == "any"
 		return e
 	}
 	regions := make([dynamic]Region)
@@ -241,7 +259,7 @@ effect :: proc(l: ^Lowerer, f: ^Function, a: syntax.Attribute) -> Effect {
 		}
 		if reg, found := register_named(f.registers, r.name.text); found && int(reg) < f.params && f.registers[reg].type == .Ptr {
 			append(&regions, Region{reg, r.name.span})
-		} else if top, declared := l.top[r.name.text]; declared && (top.what == "data" || top.what == "rodata") {
+		} else if top, declared := l.top[r.name.text]; declared && top.kind == .Data {
 			later(l, "a region over data", r.name.span)
 		} else {
 			report(l, .E0714, r.name.span, {{"name", r.name.text}})
@@ -252,8 +270,8 @@ effect :: proc(l: ^Lowerer, f: ^Function, a: syntax.Attribute) -> Effect {
 }
 
 @(private)
-body :: proc(l: ^Lowerer, f: ^Function, d: syntax.Decl) {
-	lines, defined := d.kind.(syntax.Function).body.?
+body :: proc(l: ^Lowerer, f: ^Function, d: Definition) {
+	lines, defined := d.fn.body.?
 	if !defined { return }
 	unknown := make([dynamic]Unknown)
 	s := Scope{f, f.name, &unknown}
@@ -313,17 +331,17 @@ instruction :: proc(l: ^Lowerer, f: ^Function, s: Scope, ins: syntax.Instruction
 	}
 	operand_count(l, ins, 2) or_return
 	dest := destination(l, s, op, ins.operands[0]) or_return
-	type := f.registers[dest.value.(Reg)].type
+	type := f.registers[dest.reg].type
 	if out.op != .Mov && !is_integer(type) {
 		report(l, .E0502, dest.span, {{"op", op}, {"type", TYPE_NAMES[type]}})
 		return
 	}
 	source := value(l, s, ins.operands[1], type) or_return
 	if r, is_reg := source.value.(Reg); is_reg && f.registers[r].type != type {
-		report(l, .E0501, {dest.span.start, source.span.end}, {{"op", op}, {"a", f.registers[dest.value.(Reg)].name}, {"ta", TYPE_NAMES[type]}, {"b", f.registers[r].name}, {"tb", TYPE_NAMES[f.registers[r].type]}})
+		report(l, .E0501, {dest.span.start, source.span.end}, {{"op", op}, {"a", f.registers[dest.reg].name}, {"ta", TYPE_NAMES[type]}, {"b", f.registers[r].name}, {"tb", TYPE_NAMES[f.registers[r].type]}})
 		return
 	}
-	out.dests = slice.clone([]Operand{dest})
+	out.dests = slice.clone([]Dest{dest})
 	out.sources = slice.clone([]Operand{source})
 	return out, true
 }
@@ -367,7 +385,7 @@ operand_count :: proc(l: ^Lowerer, ins: syntax.Instruction, expected: int) -> bo
 
 // The register an operation writes (E0505 for anything else).
 @(private)
-destination :: proc(l: ^Lowerer, s: Scope, op: string, operand: syntax.Operand) -> (out: Operand, ok: bool) {
+destination :: proc(l: ^Lowerer, s: Scope, op: string, operand: syntax.Operand) -> (out: Dest, ok: bool) {
 	span := operand_span(operand)
 	if e, is_expr := operand.(syntax.Expr); is_expr {
 		if name, plain := plain_name(e); plain {
@@ -380,7 +398,7 @@ destination :: proc(l: ^Lowerer, s: Scope, op: string, operand: syntax.Operand) 
 
 // A name written as a destination: a register, else E0505 or E0301.
 @(private)
-register_operand :: proc(l: ^Lowerer, s: Scope, op: string, name: syntax.Name) -> (out: Operand, ok: bool) {
+register_operand :: proc(l: ^Lowerer, s: Scope, op: string, name: syntax.Name) -> (out: Dest, ok: bool) {
 	if r, found := register_named(s.function.registers, name.text); found {
 		return {r, name.span}, true
 	}
@@ -470,11 +488,11 @@ call :: proc(l: ^Lowerer, f: ^Function, s: Scope, c: syntax.Call) -> (out: Instr
 		report(l, .E0704, c.span, {{"fn", callee.name}, {"expected", fmt.aprint(len(results))}, {"found", fmt.aprint(len(c.dests))}})
 		return out, false
 	}
-	dests := make([]Operand, len(results))
+	dests := make([]Dest, len(results))
 	for name, i in c.dests {
 		dest, lowered := register_operand(l, s, "call", name)
-		if r := dest.value.(Reg) or_else 0; lowered && f.registers[r].type != results[i].type {
-			report(l, .E0705, name.span, {{"index", fmt.aprint(i + 1)}, {"fn", callee.name}, {"type", TYPE_NAMES[results[i].type]}, {"dest", name.text}, {"dtype", TYPE_NAMES[f.registers[r].type]}})
+		if lowered && f.registers[dest.reg].type != results[i].type {
+			report(l, .E0705, name.span, {{"index", fmt.aprint(i + 1)}, {"fn", callee.name}, {"type", TYPE_NAMES[results[i].type]}, {"dest", name.text}, {"dtype", TYPE_NAMES[f.registers[dest.reg].type]}})
 			lowered = false
 		}
 		dests[i] = dest
@@ -490,11 +508,11 @@ call :: proc(l: ^Lowerer, f: ^Function, s: Scope, c: syntax.Call) -> (out: Instr
 constant_value :: proc(l: ^Lowerer, c: ^Constant_State) -> (value: ^big.Int, ok: bool) {
 	if c.state != .Waiting { return c.value, c.state == .Done }
 	c.state = .Failed
-	append(&l.working, c.decl.name.text)
+	append(&l.working, c.name.text)
 	defer pop(&l.working)
 	unknown := make([dynamic]Unknown)
-	s := Scope{nil, c.decl.name.text, &unknown}
-	k := c.decl.kind.(syntax.Constant)
+	s := Scope{nil, c.name.text, &unknown}
+	k := c.decl
 	if !is_integer(c.type) {
 		later(l, fmt.aprintf("a constant of type %s", k.type.text), k.type.span)
 		return
@@ -504,7 +522,7 @@ constant_value :: proc(l: ^Lowerer, c: ^Constant_State) -> (value: ^big.Int, ok:
 	if !computed { return }
 	bits, fits := fit(v, c.type, pattern)
 	if !fits {
-		report(l, .E0601, k.value.span, {{"name", c.decl.name.text}, {"value", exact_text(v)}, {"type", k.type.text}})
+		report(l, .E0601, k.value.span, {{"name", c.name.text}, {"value", exact_text(v)}, {"type", k.type.text}})
 		return
 	}
 	c.state, c.bits = .Done, bits
@@ -655,19 +673,20 @@ register_named :: proc(registers: []Register, name: string) -> (r: Reg, found: b
 }
 
 @(private)
-operand_span :: proc(operand: syntax.Operand) -> Span {
-	#partial switch o in operand {
+operand_span :: proc(operand: syntax.Operand) -> (span: Span) {
+	switch o in operand {
 	case syntax.Expr:
-		return o.span
+		span = o.span
 	case syntax.Memory:
-		return o.span
+		span = o.span
 	case syntax.Address:
-		return o.span
+		span = o.span
 	case syntax.Nil:
-		return o.span
-	case:
-		return o.(syntax.Name).span
+		span = o.span
+	case syntax.Name:
+		span = o.span
 	}
+	return
 }
 
 // The type of a name the parser took as a type (language.md, reg_type).
@@ -741,7 +760,9 @@ one_edit :: proc(a, b: string) -> bool {
 			}
 		}
 		if differ == 1 { return true }
-		return differ == 2 && first + 1 < len(a) && a[first] == b[first + 1] && a[first + 1] == b[first] && a[first + 2:] == b[first + 2:]
+		// Two that differ are next to each other and swapped only when
+		// each is the other's: then nothing else differs.
+		return differ == 2 && a[first] == b[first + 1] && a[first + 1] == b[first]
 	}
 	short, long := a, b
 	if len(a) > len(b) { short, long = b, a }

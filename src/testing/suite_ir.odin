@@ -163,6 +163,7 @@ test_ir_cli :: proc(t: ^T) {
 	exits(t, aasm_in(t, folder, "check", "../diagnostics/E0905/declarations.aasm"), syntax.EXIT_TOOL, " error E0905: ")
 	exits(t, aasm(t, "check"), syntax.EXIT_TOOL, "aasm check takes one file")
 	exits(t, aasm(t, "check", "--json", "x.aasm"), syntax.EXIT_TOOL, "aasm check takes one file")
+	exits(t, aasm(t, "check", "--json"), syntax.EXIT_TOOL, "aasm check takes one file")
 	exits(t, aasm_in(t, folder, "check", "missing.aasm"), syntax.EXIT_TOOL, "missing.aasm:1:1: error E0901: cannot read missing.aasm")
 }
 
@@ -192,7 +193,7 @@ dump_module :: proc(m: ir.Module) -> string {
 			if ins.policy != .None { fmt.sbprintf(&b, ".%v", ins.policy) }
 			if ins.op == .Call { fmt.sbprintf(&b, " %s", m.functions[ins.callee].name) }
 			for o in ins.dests {
-				fmt.sbprintf(&b, " %s", f.registers[o.value.(ir.Reg)].name)
+				fmt.sbprintf(&b, " %s", f.registers[o.reg].name)
 			}
 			if len(ins.dests) > 0 || len(ins.sources) > 0 { strings.write_string(&b, " <-") }
 			for o in ins.sources {

@@ -1,0 +1,6 @@
+module group
+
+f :: fn() -> (r: u64) {
+	mov r, (MISSING)
+	ret
+}

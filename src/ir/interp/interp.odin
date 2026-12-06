@@ -10,6 +10,7 @@
 // and never the host's.
 package interp
 
+import "base:intrinsics"
 import "base:runtime"
 
 import "../../ir"
@@ -100,9 +101,9 @@ run :: proc(module: ir.Module, function: int, args: []u64, max_depth := MAX_DEPT
 
 		switch ins.op {
 		case .Mov:
-			regs[ins.dests[0].value.(ir.Reg)] = read(regs, ins.sources[0])
+			regs[ins.dests[0].reg] = read(regs, ins.sources[0])
 		case .Add, .Sub:
-			dest := ins.dests[0].value.(ir.Reg)
+			dest := ins.dests[0].reg
 			bits, fits := arithmetic(ins.op, f.registers[dest].type, regs[dest], read(regs, ins.sources[0]))
 			if !fits && ins.policy == .Trap {
 				return trap(.Overflow, frame^, at, ins.span, regs[:len(f.registers)], allocator)
@@ -134,7 +135,7 @@ run :: proc(module: ir.Module, function: int, args: []u64, max_depth := MAX_DEPT
 			caller := &frames[len(frames) - 2]
 			call := module.functions[caller.function].body[caller.next - 1]
 			for dest, i in call.dests {
-				file[caller.base + int(dest.value.(ir.Reg))] = results[i]
+				file[caller.base + int(dest.reg)] = results[i]
 			}
 			resize(&file, frame.base)
 			pop(&frames)
@@ -150,13 +151,15 @@ trap :: proc(kind: Trap_Kind, frame: Frame, at: int, span: ir.Span, regs: []u64,
 }
 
 // What run allocated for an outcome: the results, or a trap's registers.
+// Unmodelled holds nothing run allocated. The switch names only the kinds
+// that hold memory, so a new kind stops the build here to be looked at.
 destroy :: proc(o: Outcome, allocator := context.allocator) {
-	switch v in o {
+	#assert(intrinsics.type_union_variant_count(Outcome) == 3, "a new kind of outcome: free here what it holds")
+	#partial switch v in o {
 	case Results:
 		delete(v.values, allocator)
 	case Trap:
 		delete(v.registers, allocator)
-	case Unmodelled:
 	}
 }
 
@@ -170,7 +173,8 @@ push :: proc(file: ^[dynamic]u64, frames: ^[dynamic]Frame, module: ir.Module, fu
 @(private = "file")
 read :: proc(regs: []u64, o: ir.Operand) -> u64 {
 	if r, is_reg := o.value.(ir.Reg); is_reg { return regs[r] }
-	return o.value.(ir.Immediate).bits
+	#no_type_assert immediate := o.value.(ir.Immediate) // not a register, so an immediate (ir.Value)
+	return immediate.bits
 }
 
 // d op s in type t (semantics.md INT-1, INT-2): the result mod 2^N, and

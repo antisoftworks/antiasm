@@ -1,0 +1,9 @@
+module near
+
+f :: fn(a: u32) -> (r: u32) {
+	adx r, a
+	mvx r, a
+	axx r, a
+	mov r, a
+	ret
+}
