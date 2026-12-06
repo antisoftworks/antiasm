@@ -1,7 +1,7 @@
 // Diagnostics as docs/diagnostics.md describes them: a code from the
-// catalogue, an exact span, a message filled from the code's template, the
-// values that filled it, an optional fix of exact edits, and notes. Every
-// diagnostic of this package is an error.
+// catalogue, an exact span, the values that fill the code's template, an
+// optional fix of exact edits, and notes. Every diagnostic of this package is
+// an error.
 package syntax
 
 import "core:fmt"
@@ -39,12 +39,11 @@ Note :: struct {
 }
 
 Diagnostic :: struct {
-	code:    Code,
-	span:    Span,
-	message: string,
-	args:    []Arg,
-	fix:     Maybe(Fix),
-	notes:   []Note,
+	code:  Code,
+	span:  Span,
+	args:  []Arg,
+	fix:   Maybe(Fix),
+	notes: []Note,
 }
 
 // The codes this package gives.
@@ -94,7 +93,7 @@ CATALOGUE := [Code]Entry {
 	.E0105 = {.Lex, "non-ASCII character {char} outside a string or comment"},
 	.E0106 = {.Lex, "character {char} is not part of the language"},
 	.E0107 = {.Lex, "decimal literal {text} has a leading zero"},
-	.E0108 = {.Lex, "integer literal {text} has a _ separator, not in v0"},
+	.E0108 = {.Lex, "number literal {text} has a _ separator, not in v0"},
 	.E0109 = {.Lex, "{prefix} literal has no digits"},
 	.E0110 = {.Lex, "float literal {text} needs a digit after the point"},
 	.E0111 = {.Lex, "string is not closed before the end of the line"},
@@ -117,10 +116,10 @@ CATALOGUE := [Code]Entry {
 	.E0902 = {.Lex, "{path} is {size} bytes; v0 reads files up to 16 MiB"},
 }
 
-// The diagnostic of code at span, its message filled from args. Everything
+// The diagnostic of code at span with args. Everything
 // is allocated in allocator.
 diagnostic :: proc(code: Code, span: Span, args: []Arg, allocator := context.allocator) -> Diagnostic {
-	return {code = code, span = span, message = fill(CATALOGUE[code].template, args, false, allocator), args = slice.clone(args, allocator)}
+	return {code = code, span = span, args = slice.clone(args, allocator)}
 }
 
 // The placeholder budget of the text form (docs/diagnostics.md): a value
@@ -129,9 +128,9 @@ PLACEHOLDER_LIMIT :: 64
 PLACEHOLDER_KEPT :: 48
 
 // The template with each {name} replaced by the value of that arg. A value
-// longer than PLACEHOLDER_LIMIT bytes, when shorten, is cut to its first
+// longer than PLACEHOLDER_LIMIT bytes is cut to its first
 // PLACEHOLDER_KEPT bytes and marked, as the text form's budget asks.
-fill :: proc(template: string, args: []Arg, shorten: bool, allocator := context.allocator) -> string {
+fill :: proc(template: string, args: []Arg, allocator := context.allocator) -> string {
 	out := strings.builder_make(allocator)
 	rest := template
 	for {
@@ -142,7 +141,7 @@ fill :: proc(template: string, args: []Arg, shorten: bool, allocator := context.
 		name := rest[open + 1:close]
 		for arg in args {
 			if arg.name != name { continue }
-			if shorten && len(arg.value) > PLACEHOLDER_LIMIT {
+			if len(arg.value) > PLACEHOLDER_LIMIT {
 				fmt.sbprintf(&out, "%s...(+%d bytes)", arg.value[:PLACEHOLDER_KEPT], len(arg.value) - PLACEHOLDER_KEPT)
 			} else {
 				strings.write_string(&out, arg.value)

@@ -1,12 +1,30 @@
-e0108.aasm:2:10: error E0108: integer literal 1_000_000 has a _ separator, not in v0
+e0108.aasm:2:10: error E0108: number literal 1_000_000 has a _ separator, not in v0
 2 | X :: u64 1_000_000
   |          ^^^^^^^^^
 fix: 2 edits
   delete 2:11-2:12
   delete 2:15-2:16
-e0108.aasm:3:10: error E0108: integer literal 0xFF_FF has a _ separator, not in v0
+e0108.aasm:3:10: error E0108: number literal 0xFF_FF has a _ separator, not in v0
 3 | Y :: u16 0xFF_FF
   |          ^^^^^^^
 fix: delete 3:14-3:15
 3 | Y :: u16 0xFF_FF
   |              -
+e0108.aasm:4:10: error E0108: number literal 1.0_5 has a _ separator, not in v0
+4 | Z :: f64 1.0_5
+  |          ^^^^^
+fix: delete 4:13-4:14
+4 | Z :: f64 1.0_5
+  |             -
+e0108.aasm:5:10: error E0108: number literal 1._5 has a _ separator, not in v0
+5 | W :: f64 1._5
+  |          ^^^^
+fix: delete 5:12-5:13
+5 | W :: f64 1._5
+  |            -
+e0108.aasm:6:10: error E0108: number literal 1.5e1_0 has a _ separator, not in v0
+6 | V :: f64 1.5e1_0
+  |          ^^^^^^^
+fix: delete 6:15-6:16
+6 | V :: f64 1.5e1_0
+  |               -

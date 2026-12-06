@@ -59,6 +59,8 @@ test_syntax_render :: proc(t: ^T) {
 		{long, syntax.diagnostic(.E0205, {20, 21}, {{"close", "a"}}), fmt.tprint("f.aasm:1:21: ", closes, "1 | x :: rodata \"", a(84), "...\n  | ", pad(20), "^\n", sep = "")},
 		{long, syntax.diagnostic(.E0205, {150, 152}, {{"close", "a"}}), fmt.tprint("f.aasm:1:151: ", closes, "1 | ...", a(94), "...\n  |    ", pad(30), "^^\n", sep = "")},
 		{long, syntax.diagnostic(.E0205, {280, 290}, {{"close", "a"}}), fmt.tprint("f.aasm:1:281: ", closes, "1 | ...", a(96), "\"\n  |    ", pad(83), "^^^^^^^^^^\n", sep = "")},
+		// Two bytes a character: the clip around the mark keeps whole ones.
+		{strings.concatenate({strings.repeat("é", 300), "\n"}), syntax.diagnostic(.E0205, {300, 302}, {{"close", "a"}}), fmt.tprint("f.aasm:1:301: ", closes, "1 | ...", strings.repeat("é", 94), "...\n  |    ", pad(30), "^\n", sep = "")},
 		// Over four lines, and over two.
 		{"ab\ncd\nef\ngh\n", syntax.diagnostic(.E0205, {1, 10}, {{"close", "a"}}), fmt.tprint("f.aasm:1:2: ", closes, "1 | ab\n  |  ^\n  | ... 2 lines ...\n4 | gh\n  | ^\n", sep = "")},
 		{"ab\ncd\n", syntax.diagnostic(.E0205, {1, 5}, {{"close", "a"}}), fmt.tprint("f.aasm:1:2: ", closes, "1 | ab\n  |  ^\n2 | cd\n  | ^^\n", sep = "")},
@@ -67,7 +69,7 @@ test_syntax_render :: proc(t: ^T) {
 		{"", syntax.diagnostic(.E0901, {}, {{"path", "f.aasm"}, {"reason", "no such file"}}), "f.aasm:1:1: error E0901: cannot read f.aasm: no such file\n"},
 	}
 	for c in cases {
-		got := syntax.render("f.aasm", c.source, {c.d}, context.temp_allocator)
+		got := rendered("f.aasm", c.source, {c.d})
 		expect(t, got == c.want, "%v renders as:\n%s", c.d.code, got)
 	}
 }
@@ -105,7 +107,7 @@ test_syntax_tokens :: proc(t: ^T) {
 		{.String, 71, 76}, {.Comment, 77, 81}, {.Newline, 81, 82}, {.End, 82, 82},
 	}
 	tokens, diagnostics := syntax.lex(source, context.temp_allocator)
-	if !expect(t, len(diagnostics) == 0, "%s", syntax.render("tokens", source, diagnostics, context.temp_allocator)) { return }
+	if !expect(t, len(diagnostics) == 0, "%s", rendered("tokens", source, diagnostics)) { return }
 	if !expect(t, len(tokens) == len(want), "%d tokens, expected %d: %v", len(tokens), len(want), tokens) { return }
 	for token, i in tokens {
 		expect(t, token == want[i], "token %d is %v %q, expected %v", i, token, source[token.start:token.end], want[i])
@@ -151,6 +153,14 @@ test_syntax_fixes :: proc(t: ^T) {
 		}
 	}
 	expect(t, applied >= 10, "only %d certain fixes in the cases", applied)
+}
+
+// The text form of diagnostics, as aasm fmt writes it.
+@(private = "file")
+rendered :: proc(file, source: string, diagnostics: []syntax.Diagnostic) -> string {
+	out := strings.builder_make(context.temp_allocator)
+	syntax.render(strings.to_writer(&out), file, source, diagnostics)
+	return strings.to_string(out)
 }
 
 // source with edits made, each span read against source as it was.
@@ -206,7 +216,7 @@ survives :: proc(t: ^T, name, source: string) {
 	context.temp_allocator = virtual.arena_allocator(&arena)
 	text, diagnostics := syntax.format(source, context.temp_allocator)
 	if len(diagnostics) > 0 {
-		syntax.render(name, source, diagnostics, context.temp_allocator)
+		rendered(name, source, diagnostics)
 		return
 	}
 	again, more := syntax.format(text, context.temp_allocator)
@@ -320,7 +330,7 @@ test_fmt_examples :: proc(t: ^T) {
 @(private = "file")
 formats_to :: proc(t: ^T, name, source, want: string) {
 	text, diagnostics := syntax.format(source, context.temp_allocator)
-	if !expect(t, len(diagnostics) == 0, "%s: %s", name, syntax.render(name, source, diagnostics, context.temp_allocator)) { return }
+	if !expect(t, len(diagnostics) == 0, "%s: %s", name, rendered(name, source, diagnostics)) { return }
 	if !expect(t, text == want, "%s formats to:\n%s\nexpected:\n%s", name, text, want) { return }
 	again, more := syntax.format(text, context.temp_allocator)
 	expect(t, len(more) == 0 && again == text, "%s: formatting twice gives:\n%s", name, again)

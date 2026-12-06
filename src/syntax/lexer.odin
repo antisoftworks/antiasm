@@ -224,24 +224,30 @@ lex_number :: proc(l: ^Lexer) {
 		return
 	}
 	end, separators := scan_digits(s, start, 10)
-	check_separators(l, start, end, separators)
 	if !at(s, end, '.') {
+		check_separators(l, start, end, separators)
 		if separators == 0 && end - start > 1 && s[start] == '0' { leading_zero(l, start, end) }
 		token(l, .Int, end)
 		return
 	}
 	// A float: the point, its digits, and an exponent when digits follow it.
+	// A _ anywhere in it is a separator like an integer's, said once for all.
 	end += 1
-	if end < len(s) && is_digit(s[end], 10) {
-		end, _ = scan_digits(s, end, 10)
-	} else {
+	fraction, more := scan_digits(s, end, 10)
+	if fraction == end {
 		report(l, .E0110, {start, end}, {{"text", s[start:end]}}, Fix{true, edits({{{end, end}, "0"}})})
 	}
+	end = fraction
+	separators += more
 	if at(s, end, 'e') || at(s, end, 'E') {
 		digits := end + 1
 		if at(s, digits, '+') || at(s, digits, '-') { digits += 1 }
-		if digits < len(s) && is_digit(s[digits], 10) { end, _ = scan_digits(s, digits, 10) }
+		if digits < len(s) && is_digit(s[digits], 10) {
+			end, more = scan_digits(s, digits, 10)
+			separators += more
+		}
 	}
+	check_separators(l, start, end, separators)
 	token(l, .Float, end)
 }
 

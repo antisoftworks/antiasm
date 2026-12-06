@@ -3,6 +3,7 @@
 package syntax
 
 import "base:runtime"
+import "core:bufio"
 import "core:fmt"
 import "core:io"
 import "core:os"
@@ -15,19 +16,27 @@ EXIT_TOOL :: 2
 
 command :: proc(args: []string, out, errors: io.Writer, allocator: runtime.Allocator) -> int {
 	context.allocator = allocator
+	// Diagnostics are written in many small pieces: buffered, a run of
+	// millions of them costs one system call per block, not per piece.
+	buffered: bufio.Writer
+	bufio.writer_init(&buffered, errors, 1 << 16)
+	defer bufio.writer_destroy(&buffered)
+	defer bufio.writer_flush(&buffered)
+	report := bufio.writer_to_writer(&buffered)
+
 	if len(args) != 1 || strings.has_prefix(args[0], "-") {
-		fmt.wprintln(errors, "aasm: aasm fmt takes one file (aasm help)")
+		fmt.wprintln(report, "aasm: aasm fmt takes one file (aasm help)")
 		return EXIT_TOOL
 	}
 	file, _ := strings.replace_all(args[0], "\\", "/")
 	source, problem := read_source(args[0], file)
 	if d, failed := problem.?; failed {
-		fmt.wprint(errors, render(file, "", {d}))
+		render(report, file, "", {d})
 		return EXIT_TOOL
 	}
 	text, diagnostics := format(source)
 	if len(diagnostics) > 0 {
-		fmt.wprint(errors, render(file, source, diagnostics))
+		render(report, file, source, diagnostics)
 		return EXIT_ERRORS
 	}
 	fmt.wprint(out, text)

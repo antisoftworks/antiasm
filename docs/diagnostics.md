@@ -186,7 +186,7 @@ Each row gives the code, the stage, the message template (with `{placeholders}` 
 | E0105 | lex | `non-ASCII character {char} outside a string or comment` | · |
 | E0106 | lex | `character {char} is not part of the language` | · |
 | E0107 | lex | `decimal literal {text} has a leading zero` | · (octal or decimal is not known; the note shows both spellings) |
-| E0108 | lex | `integer literal {text} has a _ separator, not in v0` | certain: delete the `_` |
+| E0108 | lex | `number literal {text} has a _ separator, not in v0` | certain: delete the `_` |
 | E0109 | lex | `{prefix} literal has no digits` | · |
 | E0110 | lex | `float literal {text} needs a digit after the point` | certain: insert `0` |
 | E0111 | lex | `string is not closed before the end of the line` | · |
