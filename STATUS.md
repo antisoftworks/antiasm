@@ -77,3 +77,10 @@
 - .github/review-check.jq holds the verdict, with 17 cases in `rune tools/review_check_test.rune`, passing on Windows, Linux and macOS (#14).
 - No model run (#16, run 47557378246): the first attempt failed, and the second passed after a review by hand of that commit. Before, such a run was green with no review (run 47538458138 on #5).
 - Not tried: a pull request from a fork.
+
+## 2026-12-06: PDB line tables (AA-2.0a)
+
+- src/debug/pdb reads the MSF container, /names, the DBI module list and section headers, and each module's C13 lines into an address-to-file-and-line table (`pdb.read`, `pdb.lookup`). It refuses C11 lines, an OMAP and pre-VC4.1 DBI as unsupported.
+- `aasm test pdb`: 7 tests, all passing on Windows x64. `pdb.compiled.procedures` builds tests/fixtures/pdb/lines with the locked compiler at `-debug -o:minimal`: each of its 6 procedures starts at its declaration or first statement, and its own lines cover its code end to end. `pdb.compiled.damaged` cuts that PDB at 63 lengths and flips 376 bytes: errors or tables, no crash, no leak. 55 synthetic malformed cases (2 of them valid forms that must be read) each give their exact error; every allocation failing in turn gives Out_Of_Memory with nothing leaked.
+- Coverage of src/debug/pdb: every line reached by these cases, checked by reading each branch against them, until `aasm cover` (AA-2.0) measures it. No exclusion markers.
+- At `-o:minimal` a return statement can have no code of its own (fibonacci's `return n`), so the test does not ask for it.
