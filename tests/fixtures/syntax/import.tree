@@ -9,6 +9,6 @@ fn say_hello
   results ok:u32
   locals h:ptr written:slot u32
   body
-    call h kernel32.GetStdHandle STD_OUTPUT_HANDLE
-    call ok kernel32.WriteFile h &hello (len hello) &written nil
+    call h <- kernel32.GetStdHandle STD_OUTPUT_HANDLE
+    call ok <- kernel32.WriteFile h &hello (len hello) &written nil
     ret

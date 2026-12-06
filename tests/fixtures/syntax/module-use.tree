@@ -4,5 +4,5 @@ fn main
   results code:u32
   #entry
   body
-    call code text.count_lines nil 0
+    call code <- text.count_lines nil 0
     ret

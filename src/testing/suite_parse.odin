@@ -164,7 +164,7 @@ test_parse_constructs :: proc(t: ^T) {
 		{"groups and builtins", "module m\n\nX :: u64 -(1 + 2)*size_of(L) - align_of(L) + len(d)\n", "module m\nconst X u64 (+ (- (* (neg (group (+ 1 2))) (size_of L)) (align_of L)) (len d))\n"},
 		{"floats and names", "module m\n\nX :: f64 -0.5\nY :: u64 L.f\nZ :: u64 len\n", "module m\nconst X f64 (neg 0.5)\nconst Y u64 L.f\nconst Z u64 len\n"},
 		{"memory", "module m\n\nf :: fn(p: ptr) {\n\tlea p, [p + -8*1]\n\tmov.u8 [p - -1], 0\n}\n", "module m\nfn f\n  params p:ptr\n  body\n    lea p [(+ p (* (neg 8) 1))]\n    mov.u8 [(- p (neg 1))] 0\n"},
-		{"calls", "module m\n\nf :: fn() {\n\tcall (a), g()\n\tcall g(nil, .l)\n}\n", "module m\nfn f\n  body\n    call (a) g\n    call g nil .l\n"},
+		{"calls", "module m\n\nf :: fn() {\n\tcall (a), g()\n\tcall g(nil, .l)\n}\n", "module m\nfn f\n  body\n    call (a) <- g\n    call <- g nil .l\n"},
 		{"export and convention", "module m\n\nf :: fn \"vectorcall\" () #export \"sym\" #writes any #fp strict ---\n", "module m\nfn f \"vectorcall\"\n  #export \"sym\"\n  #writes any\n  #fp strict\n"},
 		{"zero data", "module m\n\nz :: data zero 8\n", "module m\ndata z writable (zero 8)\n"},
 		{"a header over lines", "module m\n\nf :: fn(a: u8,\n\tb: u8) -> (\n\tr: u8) ---\n", "module m\nfn f\n  params a:u8 b:u8\n  results r:u8\n"},
@@ -294,7 +294,7 @@ dump_lines :: proc(b: ^strings.Builder, lines: []syntax.Body_Line, indent: strin
 			if l.grouped { strings.write_string(b, " (") }
 			for d, i in l.dests { fmt.sbprint(b, "" if l.grouped && i == 0 else " ", d.text, sep = "") }
 			if l.grouped { strings.write_string(b, ")") }
-			fmt.sbprint(b, "", qualified(l.callee))
+			fmt.sbprint(b, " <-", qualified(l.callee))
 			operands(b, l.args)
 		case syntax.L0_Block:
 			fmt.sbprint(b, l.target.text)

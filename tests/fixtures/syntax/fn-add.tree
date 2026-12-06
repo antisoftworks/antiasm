@@ -10,5 +10,5 @@ fn main
   results code:u32
   #entry
   body
-    call code add 2 3
+    call code <- add 2 3
     ret

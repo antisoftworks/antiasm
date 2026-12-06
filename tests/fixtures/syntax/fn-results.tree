@@ -13,7 +13,7 @@ fn use_both
   results s:u64
   locals q:u64 r:u64
   body
-    call (q r) divmod x 10
+    call (q r) <- divmod x 10
     mov s q
     add.wrap s r
     ret

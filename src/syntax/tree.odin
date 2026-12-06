@@ -1,9 +1,12 @@
 // The syntax tree of docs/language.md, grammar v0, as the parser builds it.
-// Each node keeps the span of its bytes in the source. The tree holds what was
-// written, in the order written: names stay names (nothing is resolved),
-// literals keep their spelling, and attributes and clauses keep their source
-// order. A declaration with a syntax error is left out of the tree: later
-// stages see only declarations that parsed (docs/diagnostics.md, Order).
+// Each declaration, line, operand, attribute, clause, field, import entry,
+// name, type, literal, expression and factor keeps the span of its bytes in
+// the source; a parameter, local, bind, region or align item is reported at
+// its name, a term at its expression. The tree holds what was written, in the
+// order written: names stay names (nothing is resolved), literals keep their
+// spelling, and attributes and clauses keep their source order. A declaration
+// with a syntax error is left out of the tree: later stages see only
+// declarations that parsed (docs/diagnostics.md, Order).
 package syntax
 
 // A name as written: an identifier, or a label with its dot.
