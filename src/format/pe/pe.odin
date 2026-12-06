@@ -98,7 +98,8 @@ write :: proc(program: Program, allocator := context.allocator) -> (image: []byt
 
 	text := buffer[HEADERS_SIZE:][:len(program.code)]
 	for fixup in program.fixups {
-		put(text[fixup.offset:], u32le(u32(i32(distance(program, fixup, layout)))))
+		rva, _ := target_rva(program, fixup.target, layout) // found: check looked
+		put(text[fixup.offset:], u32le(u32(i32(distance(fixup, rva)))))
 	}
 
 	put(buffer[CHECKSUM_OFFSET:], u32le(checksum(buffer)))
@@ -138,12 +139,14 @@ diagnose :: proc(program: Program, err: Error, allocator := context.allocator) -
 	switch err.kind {
 	case .Fixup_Range:
 		fixup := program.fixups[err.index]
+		// check found the target before it measured the fixup, so one that is
+		// not an import slot is an offset of the code, which fmt writes as the
+		// value the union holds.
 		target: string
-		switch t in fixup.target {
-		case Import_Slot:
-			target = fmt.aprintf("%s!%s", program.imports[t.dll].dll, program.imports[t.dll].symbols[t.symbol])
-		case Code_Offset:
-			target = fmt.aprintf(".text+0x%X", int(t))
+		if slot, imported := fixup.target.(Import_Slot); imported {
+			target = fmt.aprintf("%s!%s", program.imports[slot.dll].dll, program.imports[slot.dll].symbols[slot.symbol])
+		} else {
+			target = fmt.aprintf(".text+0x%X", fixup.target)
 		}
 		args := make([]Arg, 4)
 		args[0] = {"kind", "rel32"}
@@ -249,26 +252,19 @@ check :: proc(program: Program, layout: Layout) -> Error {
 		if fixup.offset < 0 || fixup.offset > len(program.code) - 4 { return {kind = .Fixup_Outside, index = n} }
 		if fixup.offset < end { return {kind = .Fixup_Order, index = n} }
 		end = fixup.offset + 4
-		switch t in fixup.target {
-		case Import_Slot:
-			if t.dll < 0 || t.dll >= len(program.imports) || t.symbol < 0 || t.symbol >= len(program.imports[t.dll].symbols) {
-				return {kind = .Target_Outside, index = n}
-			}
-		case Code_Offset:
-			if t < 0 || int(t) > len(program.code) { return {kind = .Target_Outside, index = n} }
-		case nil:
-			return {kind = .Target_Outside, index = n}
-		}
-		value := distance(program, fixup, layout)
+		rva, found := target_rva(program, fixup.target, layout)
+		if !found { return {kind = .Target_Outside, index = n} }
+		value := distance(fixup, rva)
 		if value < i128(min(i32)) || value > i128(max(i32)) { return {kind = .Fixup_Range, index = n, value = value} }
 	}
 	return {}
 }
 
-// The distance a fixup's field gets, wide enough that no addend wraps it.
+// The distance a fixup's field gets to its target's rva, wide enough that no
+// addend wraps it.
 @(private = "file")
-distance :: proc(program: Program, fixup: Fixup, layout: Layout) -> i128 {
-	return i128(target_rva(program, fixup.target, layout)) + i128(fixup.addend) - i128(TEXT_RVA + fixup.offset + 4)
+distance :: proc(fixup: Fixup, rva: i64) -> i128 {
+	return i128(rva) + i128(fixup.addend) - i128(TEXT_RVA + fixup.offset + 4)
 }
 
 @(private = "file")
@@ -280,15 +276,20 @@ valid_name :: proc(name: string) -> bool {
 	return true
 }
 
-// The address a fixup's distance is measured to, before its addend. Each DLL
-// has its symbols' slots and a zero after them; there are few DLLs, so they
-// are counted here rather than kept.
+// The address a fixup's distance is measured to, before its addend, and
+// whether the target is in the image: an import slot of the program, or an
+// offset of its code up to and including its end. Each DLL has its symbols'
+// slots and a zero after them; there are few DLLs, so they are counted here
+// rather than kept.
 @(private = "file")
-target_rva :: proc(program: Program, target: Target, layout: Layout) -> i64 {
+target_rva :: proc(program: Program, target: Target, layout: Layout) -> (rva: i64, found: bool) {
 	if slot, imported := target.(Import_Slot); imported {
+		if slot.dll < 0 || slot.dll >= len(program.imports) || slot.symbol < 0 || slot.symbol >= len(program.imports[slot.dll].symbols) { return }
 		index := slot.symbol
 		for i in program.imports[:slot.dll] { index += len(i.symbols) + 1 }
-		return i64(layout.rdata_rva + 8 * index)
+		return i64(layout.rdata_rva + 8 * index), true
 	}
-	return i64(TEXT_RVA + int(target.(Code_Offset)))
+	offset, in_code := target.(Code_Offset)
+	if !in_code || offset < 0 || int(offset) > len(program.code) { return }
+	return i64(TEXT_RVA + int(offset)), true
 }

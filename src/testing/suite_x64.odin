@@ -251,6 +251,10 @@ test_x64_rejects :: proc(t: ^T) {
 		{"sub r8w, r8d", .No_Form},
 		{"add rax, [rip + 8]", .No_Form},
 		{"mov 1, rax", .No_Form},
+		// ADD and SUB have forms whose first operand is the accumulator; an
+		// immediate there is not one.
+		{"add 1, 2", .No_Form},
+		{"sub 1, al", .No_Form},
 		{"mov rax", .No_Form},
 		{"mov", .No_Form},
 		{"mov rax, rcx, rdx", .No_Form},

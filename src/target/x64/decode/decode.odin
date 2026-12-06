@@ -74,6 +74,21 @@ Operand_Encoding :: enum u8 {
 	MR, // ModRM.rm, then ModRM.reg
 }
 
+// The encodings that end in an immediate (the Op/En columns I, OI and MI).
+// Looked up rather than compared: compared, the compiler folds the test into
+// the jump table of `encoding == .MR`, which sends MI straight to the
+// immediate, so the comparison's own way for MI is one no bytes can take.
+@(private = "file", rodata)
+IMMEDIATE := [Operand_Encoding]bool {
+	.ZO = false,
+	.I  = true,
+	.O  = false,
+	.OI = true,
+	.M  = false,
+	.MI = true,
+	.MR = false,
+}
+
 // Decodes the instruction at the start of code.
 decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 	r := Reader{code = code}
@@ -196,7 +211,7 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 	// ib, iw, id or io, after any displacement: 83 /digit ib is
 	// sign-extended, B8+ takes io with REX.W, and no other immediate is wider
 	// than 32 bits.
-	if encoding == .I || encoding == .OI || encoding == .MI {
+	if IMMEDIATE[encoding] {
 		bytes := min(size, 32) / 8
 		if opcode == 0x83 { bytes = 1 }
 		if opcode >= 0xB8 && opcode <= 0xBF { bytes = size / 8 }
