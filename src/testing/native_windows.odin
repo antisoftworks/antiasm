@@ -47,19 +47,15 @@ forbid_dynamic_code :: proc() -> bool {
 // Calls code as a function of the Windows x64 "c" convention that takes
 // nothing and returns a u32. A fixture that faults takes the process with it.
 call_returning_u32 :: proc(code: []byte) -> (value: u32, ok: bool) {
-	result, called := call_with_four(code, {})
+	result, called := call_at(code, 0, nil, {})
 	return u32(result), called
 }
 
-// Calls code as a function of the Windows x64 "c" convention that takes four
-// u64 and returns a u64; a function of fewer parameters or narrower ones
-// reads only what it takes of RCX, RDX, R8 and R9 and RAX.
-call_with_four :: proc(code: []byte, args: [4]u64) -> (value: u64, ok: bool) {
-	return call_at(code, 0, nil, args)
-}
-
-// As call_with_four, entered at the offset entry of code. Each address is
-// written as the 8 bytes at its place: where code is, plus its offset.
+// Calls code, entered at the offset entry, as a function of the Windows x64
+// "c" convention that takes four u64 and returns a u64; a function of fewer
+// parameters or narrower ones reads only what it takes of RCX, RDX, R8, R9
+// and RAX. Each address is first written as the 8 bytes at its place: where
+// code is, plus its offset.
 call_at :: proc(code: []byte, entry: int, addresses: []Address, args: [4]u64) -> (value: u64, ok: bool) {
 	if len(code) == 0 { return }
 	memory := win.VirtualAlloc(nil, uint(len(code)), win.MEM_COMMIT | win.MEM_RESERVE, win.PAGE_READWRITE)

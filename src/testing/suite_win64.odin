@@ -188,7 +188,8 @@ assembled :: proc(t: ^T, module: ir.Module, functions: []win64.Function) -> (cod
 				// An immediate that needs all 64 bits, so the form is B8+ io.
 				address := x64.Immediate(0x7FFF_FFFF_FFFF_FFFF)
 				if !module.functions[op.callee].defined { address = x64.Immediate(uintptr(rawptr(probe))) }
-				far, _, _ := x64.encode(.MOV, x64.Register.R11, address)
+				far, _, far_err := x64.encode(.MOV, x64.Register.R11, address)
+				if !expect(t, far_err == .None, "mov r11, 0x%X does not encode: %v", i64(address), far_err) { return }
 				append(&out, ..far.bytes[:far.length])
 				if module.functions[op.callee].defined { append(&calls, [2]int{len(out) - 8, op.callee}) }
 				n = {mnemonic = .CALL, operands = {x64.Register.R11, nil}, count = 1}
@@ -196,7 +197,8 @@ assembled :: proc(t: ^T, module: ir.Module, functions: []win64.Function) -> (cod
 				fail(t, "%s: a native case has a .trap", module.functions[f.index].name)
 				return
 			}
-			encoded, _, _ := x64.encode(n.mnemonic, ..n.operands[:n.count])
+			encoded, _, err := x64.encode(n.mnemonic, ..n.operands[:n.count])
+			if !expect(t, err == .None, "%s: %s does not encode: %v", module.functions[f.index].name, native_text(n), err) { return }
 			append(&out, ..encoded.bytes[:encoded.length])
 		}
 	}
