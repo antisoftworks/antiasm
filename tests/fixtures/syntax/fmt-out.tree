@@ -1,0 +1,16 @@
+module fmt_demo
+layout Buf (size 16) (align 8)
+  field data ptr @0
+  field len u64 @8
+const MASK u32 0xFFFF
+fn f
+  params b:ptr i:u64
+  results n:u64
+  #reads b[0..16]
+  #cpu popcnt
+  locals q:ptr
+  body
+    mov n [(+ b Buf.len)]
+    lea q [(- (+ b i) 8)]
+    label .done
+    ret

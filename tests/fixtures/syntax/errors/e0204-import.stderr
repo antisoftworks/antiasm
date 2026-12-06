@@ -1,0 +1,21 @@
+e0204-import.aasm:5:25: error E0204: { is not closed
+5 | G :: fn "win64" (x: u32)
+  |                         ^
+note: e0204-import.aasm:3:18: opened here
+note: e0204-import.aasm:3:8: rest of k not checked
+e0204-import.aasm:12:16: error E0204: { is not closed
+12 |     H :: fn "c" ()
+   |                   ^
+note: e0204-import.aasm:11:18: opened here
+note: e0204-import.aasm:11:8: rest of l not checked
+e0204-import.aasm:15:19: error E0204: { is not closed
+15 | import n "n.dll" {
+   |                   ^
+note: e0204-import.aasm:15:18: opened here
+note: e0204-import.aasm:15:8: rest of n not checked
+e0204-import.aasm:16:1: error E0203: use line after a declaration; use lines follow the module line
+16 | use u "u.aasm"
+   | ^^^^^^^^^^^^^^
+fix: 2 edits
+  insert "use u \"u.aasm\"\n" at 2:1
+  delete 16:1-17:1

@@ -1,15 +1,13 @@
 // `aasm fmt`: the one canonical layout of docs/language.md, The canonical
-// layout. The formatter reads the file by the grammar, writing each line in
-// its canonical form as it goes. It works on the syntax alone, with no name
-// resolution. Comments are kept: a comment at the end of a line stays at the
-// end of the line its code ends up on (when two would share one line, the
-// earlier one goes above it), and a comment line stays above the line that
-// follows it, at that line's indentation.
+// layout. The formatter prints the parser's tree, line by line, and takes the
+// source's tokens along as it goes, so the comments stay with their code. It
+// works on the syntax alone, with no name resolution. A comment at the end of
+// a line stays at the end of the line its code ends up on (when two would
+// share one line, the earlier one goes above it), and a comment line stays
+// above the line that follows it, at that line's indentation.
 package syntax
 
 import "core:fmt"
-import "core:slice"
-import "core:strconv"
 import "core:strings"
 import "core:unicode/utf8"
 
@@ -19,29 +17,46 @@ format :: proc(source: string, allocator := context.allocator) -> (text: string,
 	context.allocator = allocator
 	all, lexical := lex(source)
 	if len(lexical) > 0 { return "", lexical }
-	f := Formatter{source = source, fresh = true, header_end = -1}
-	split(&f, all)
-	read_file(&f)
-	if len(f.diagnostics) > 0 {
-		sort_diagnostics(f.diagnostics[:])
-		return "", f.diagnostics[:]
-	}
+	tokens, around := split(all)
+	file, problems := parse_tokens(source, tokens, around)
+	if len(problems) > 0 { return "", problems }
+	f := Formatter{source = source, tokens = tokens, around = around}
+	print_file(&f, file)
 	return assemble(&f), nil
 }
 
-// What a code token carries of the lines and comments before and after it.
-@(private = "file")
-Around :: struct {
-	line_break: bool, // a line ends between the code before it and this token
-	blank:      bool, // a blank line stands right before it
-	comments:   []Comment, // the comment lines before it
-	trailing:   Span, // a comment after it on its line; empty when none
+// The spelling of each attribute, in the canonical order (rule 9).
+ATTRIBUTE_NAMES := [Attribute_Kind]string {
+	.Entry   = "#entry",
+	.Export  = "#export",
+	.Reads   = "#reads",
+	.Writes  = "#writes",
+	.Align   = "#align",
+	.Cpu     = "#cpu",
+	.Fp      = "#fp",
+	.Clobber = "#clobber",
 }
 
-@(private = "file")
-Comment :: struct {
-	span:  Span,
-	blank: bool, // a blank line stands before it
+// The L0 clauses, in their order.
+CLAUSE_NAMES := [Clause_Kind]string {
+	.In      = "in",
+	.Out     = "out",
+	.Scratch = "scratch",
+	.Clobber = "clobber",
+}
+
+// An attribute in its canonical spelling.
+attribute_text :: proc(a: Attribute) -> string {
+	b := strings.builder_make()
+	write_attribute(&b, a)
+	return strings.to_string(b)
+}
+
+// An L0 clause in its canonical spelling.
+clause_text :: proc(c: Clause) -> string {
+	b := strings.builder_make()
+	write_clause(&b, c)
+	return strings.to_string(b)
 }
 
 // One line of the output, with the comment lines that go above it.
@@ -52,7 +67,7 @@ Line :: struct {
 	tight:      bool, // no blank lines among its comments
 	above:      [dynamic]Comment_Line,
 	code_blank: bool, // a blank line between the comments above and the code
-	taken:      bool, // a token was read into it
+	taken:      bool, // a token was taken into it
 	text:       strings.Builder,
 	comment:    string, // at the end of the line
 }
@@ -65,18 +80,12 @@ Comment_Line :: struct {
 
 @(private = "file")
 Formatter :: struct {
-	source:         string,
-	tokens:         []Token, // the code: no newlines or comments; the last is End
-	around:         []Around,
-	pos:            int,
-	fresh:          bool, // at the start of a source line
-	breaks_ignored: int, // above 0 where a newline is whitespace
-	opens:          [dynamic]Token, // the brackets open now, innermost last
-	lines:          [dynamic]Line,
-	line:           Line,
-	diagnostics:    [dynamic]Diagnostic,
-	decl:           Token, // the name of the declaration being read (End when none)
-	header_end:     int, // the byte after the module and use lines; -1 with no module line
+	source: string,
+	tokens: []Token, // the code: no newlines or comments; the last is End
+	around: []Around,
+	pos:    int, // the next token to take
+	lines:  [dynamic]Line,
+	line:   Line,
 }
 
 @(private = "file")
@@ -86,106 +95,26 @@ Item :: enum u8 {
 	Multi,
 }
 
-// The words that are never names (language.md, Reserved words).
 @(private = "file")
-RESERVED := [?]string {
-	"module", "use", "import", "fn", "layout", "nil", "call",
-	"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr", "v128", "v256", "v512",
-	"x64", "a64",
-}
-
-// The x64 registers with names of their own; r8..r15, xmm, ymm, zmm and k are
-// numbered (is_register).
-@(private = "file")
-REGISTERS := [?]string {
-	"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp",
-	"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp",
-	"ax", "bx", "cx", "dx", "si", "di", "bp", "sp",
-	"al", "bl", "cl", "dl", "sil", "dil", "bpl", "spl", "ah", "bh", "ch", "dh", "rip",
-}
-
-@(private = "file")
-SCALAR_TYPES := [?]string{"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr"}
-
-@(private = "file")
-KEPT := [?]string{"template", "if", "else", "while", "struct", "union", "enum", "true", "false"}
-
-@(private = "file")
-REG_TYPES := [?]string{"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "ptr", "v128", "v256", "v512"}
-
-// The contract attributes in their canonical order (rule 9).
-@(private = "file")
-CONTRACT := [?]string{"entry", "export", "reads", "writes", "align", "cpu", "fp", "clobber"}
-
-// Every attribute of the grammar.
-@(private = "file")
-ATTRIBUTES := [?]string{"entry", "export", "reads", "writes", "align", "cpu", "fp", "clobber", "size"}
-
-@(private = "file")
-CLAUSES := [?]string{"in", "out", "scratch", "clobber"}
-
-// The code tokens, each with the newlines and comments around it.
-@(private = "file")
-split :: proc(f: ^Formatter, all: []Token) {
-	tokens := make([dynamic]Token)
-	around := make([dynamic]Around)
-	comments := make([dynamic]Comment)
-	newlines := 0
-	broke := false
-	for t in all {
-		#partial switch t.kind {
-		case .Newline:
-			newlines += 1
-			broke = true
-		case .Comment:
-			if newlines == 0 && len(tokens) > 0 {
-				around[len(around) - 1].trailing = {t.start, t.end}
-			} else {
-				append(&comments, Comment{{t.start, t.end}, newlines >= 2})
-			}
-			newlines = 0
-		case:
-			append(&tokens, t)
-			append(&around, Around{line_break = broke, blank = newlines >= 2, comments = slice.clone(comments[:])})
-			clear(&comments)
-			newlines = 0
-			broke = false
-		}
-	}
-	f.tokens = tokens[:]
-	f.around = around[:]
-}
-
-@(private = "file")
-read_file :: proc(f: ^Formatter) {
-	if word(f) == "module" {
+print_file :: proc(f: ^Formatter, file: File) {
+	open_line(f, 0, false, true)
+	put(f, "module ", file.module.text)
+	take_line(f, file.module.span.end)
+	for u in file.uses {
 		open_line(f, 0, false, true)
-		if module_line(f) {
-			for word(f) == "use" {
-				open_line(f, 0, false, true)
-				if !use_line(f) { recover(f) }
-			}
-			last := f.tokens[f.pos - 1].end
-			newline := strings.index_byte(f.source[last:], '\n')
-			f.header_end = len(f.source) if newline < 0 else last + newline + 1
-		} else {
-			recover(f)
-		}
-	} else {
-		fail(f, .E0202, token_span(f), {})
+		put(f, "use ", u.name.text, " ", quote(transmute([]byte)u.path.value))
+		take_line(f, u.span.end)
 	}
 
 	previous := Item.Header
-	for kind(f) != .End {
-		if word(f) == "use" {
-			misplaced_use(f)
-			continue
+	for d in file.decls {
+		item := Item.Multi
+		#partial switch _ in d.kind {
+		case Constant, Data:
+			item = .Single
 		}
-		item := item_kind(f)
-		blank := previous != .Single || item != .Single || blank_before(f)
-		f.decl = {}
-		open_line(f, 0, blank, false)
-		if !top_decl(f) { recover(f) }
+		open_line(f, 0, previous != .Single || item != .Single || blank_before(f), false)
+		print_decl(f, d)
 		previous = item
 	}
 
@@ -196,868 +125,363 @@ read_file :: proc(f: ^Formatter) {
 }
 
 @(private = "file")
-module_line :: proc(f: ^Formatter) -> bool {
-	take(f)
-	put(f, "module ")
-	name(f, true) or_return
-	return end_of_line(f)
+print_decl :: proc(f: ^Formatter, d: Decl) {
+	if _, is_import := d.kind.(Import); !is_import { put(f, d.name.text, " :: ") }
+	switch k in d.kind {
+	case Import:
+		put(f, "import ", d.name.text, " ", quote(transmute([]byte)k.library.value), " {")
+		take_opening(f)
+		for entry, i in k.functions {
+			open_line(f, 1, i > 0 && blank_before(f), false)
+			put(f, entry.name.text, " :: fn ", quote(transmute([]byte)entry.convention.value), " ")
+			write_params(&f.line.text, entry.params)
+			if result, has := entry.result.?; has { put(f, " -> ", result.text) }
+			take_line(f, entry.span.end)
+		}
+		close_brace(f, 0)
+	case Constant:
+		put(f, k.type.text, " ")
+		write_expr(&f.line.text, k.value, false)
+		take_line(f, d.span.end)
+	case Data:
+		put(f, "data" if k.writable else "rodata")
+		if align, has := k.align.?; has {
+			put(f, " #align ")
+			write_expr(&f.line.text, align, false)
+		}
+		put(f, " ")
+		write_data_value(&f.line.text, k.value)
+		take_line(f, d.span.end)
+	case Layout:
+		put(f, "layout #size ")
+		write_expr(&f.line.text, k.size, false)
+		put(f, " #align ")
+		write_expr(&f.line.text, k.align, false)
+		put(f, " {")
+		take_opening(f)
+		for field, i in k.fields {
+			open_line(f, 1, i > 0 && blank_before(f), false)
+			put(f, field.name.text, ": ")
+			write_mem_type(&f.line.text, field.type)
+			put(f, " @")
+			write_expr(&f.line.text, field.offset, false)
+			put(f, ",")
+			take_line(f, field.span.end)
+		}
+		close_brace(f, 0)
+	case Function:
+		print_function(f, k)
+	}
 }
 
 @(private = "file")
-use_line :: proc(f: ^Formatter) -> bool {
-	take(f)
-	put(f, "use ")
-	name(f, true) or_return
-	put(f, " ")
-	string_literal(f, "a path") or_return
-	return end_of_line(f)
-}
-
-// A use line after a declaration: E0203, with the fix that moves it up.
-@(private = "file")
-misplaced_use :: proc(f: ^Formatter) {
-	first := f.tokens[f.pos]
-	line_start := first.start
-	for line_start > 0 && f.source[line_start - 1] != '\n' { line_start -= 1 }
-	open_line(f, 0, false, true)
-	// The declaration before it was read whole: an error here is not in it.
-	f.decl = {}
-	if !use_line(f) {
-		recover(f)
+print_function :: proc(f: ^Formatter, fn: Function) {
+	put(f, "fn")
+	if convention, has := fn.convention.?; has && convention.value != "c" {
+		put(f, " ", quote(transmute([]byte)convention.value), " ")
+	}
+	write_params(&f.line.text, fn.params)
+	if len(fn.results) > 0 {
+		put(f, " -> ")
+		write_params(&f.line.text, fn.results)
+	}
+	own_line := len(fn.attributes) > 0
+	if own_line {
+		take_line(f, fn.header.end)
+		// Each attribute takes its own tokens and comments, in source order;
+		// the lines go out in the canonical order.
+		found: [Attribute_Kind]Maybe(Line)
+		for a in fn.attributes {
+			open_line(f, 1, false, true)
+			write_attribute(&f.line.text, a)
+			take_through(f, a.span.end)
+			found[a.kind] = f.line
+		}
+		for line in found {
+			if l, has := line.?; has { append(&f.lines, l) }
+		}
+		open_line(f, 1, false, true)
+	}
+	body, has_body := fn.body.?
+	if !has_body {
+		put(f, "---" if own_line else " ---")
+		take_line(f, fn.opening.end)
 		return
 	}
-	last := f.tokens[f.pos - 1].end
-	newline := strings.index_byte(f.source[last:], '\n')
-	next_line := len(f.source) if newline < 0 else last + newline + 1
-	moved := f.source[line_start:next_line]
-	if newline < 0 { moved = strings.concatenate({moved, "\n"}) }
-	fix: Maybe(Fix)
-	if f.header_end >= 0 {
-		fix = Fix{true, edits({{{f.header_end, f.header_end}, moved}, {{line_start, next_line}, ""}})}
-	}
-	fail(f, .E0203, {first.start, last}, {}, fix)
-}
-
-@(private = "file")
-item_kind :: proc(f: ^Formatter) -> Item {
-	if f.tokens[f.pos].kind != .Ident || f.tokens[f.pos + 1].kind != .Double_Colon { return .Multi }
-	third := f.tokens[f.pos + 2]
-	if third.kind != .Ident { return .Multi }
-	w := text(f, third)
-	return .Single if w == "rodata" || w == "data" || is_scalar_type(w) else .Multi
-}
-
-@(private = "file")
-top_decl :: proc(f: ^Formatter) -> bool {
-	if word(f) == "import" { return import_decl(f) }
-	if kind(f) != .Ident || kind_after(f) != .Double_Colon { return unexpected(f, "a declaration") }
-	f.decl = f.tokens[f.pos]
-	name(f, true) or_return
-	take(f)
-	put(f, " :: ")
-	switch w := word(f); {
-	case w == "layout":
-		return layout_decl(f)
-	case w == "fn":
-		return fn_decl(f)
-	case w == "rodata" || w == "data":
-		return data_decl(f)
-	case is_scalar_type(w):
-		take(f)
-		put(f, w)
-		put(f, " ")
-		value(f) or_return
-		return end_of_line(f)
-	}
-	return unexpected(f, "a declaration")
-}
-
-@(private = "file")
-import_decl :: proc(f: ^Formatter) -> bool {
-	take(f)
-	// The import is named by its NAME, for the note an error in it gets.
-	if kind(f) == .Ident { f.decl = f.tokens[f.pos] }
-	put(f, "import ")
-	name(f, true) or_return
-	put(f, " ")
-	string_literal(f, "a library") or_return
-	put(f, " ")
-	open_brace(f) or_return
-	lines_until_close(f, 1, import_entry) or_return
-	return close_brace(f, 0)
-}
-
-@(private = "file")
-import_entry :: proc(f: ^Formatter) -> bool {
-	name(f, true) or_return
-	expect(f, .Double_Colon, "::") or_return
-	put(f, " :: ")
-	if word(f) != "fn" { return unexpected(f, "fn") }
-	take(f)
-	put(f, "fn ")
-	string_literal(f, "a calling convention") or_return
-	put(f, " ")
-	params(f) or_return
-	if kind(f) == .Arrow {
-		take(f)
-		put(f, " -> ")
-		reg_type(f) or_return
-	}
-	return end_of_line(f)
-}
-
-@(private = "file")
-layout_decl :: proc(f: ^Formatter) -> bool {
-	take(f)
-	put(f, "layout ")
-	attribute_named(f, "#size") or_return
-	value(f) or_return
-	put(f, " ")
-	attribute_named(f, "#align") or_return
-	value(f) or_return
-	put(f, " ")
-	open_brace(f) or_return
-	lines_until_close(f, 1, field) or_return
-	return close_brace(f, 0)
-}
-
-@(private = "file")
-field :: proc(f: ^Formatter) -> bool {
-	name(f, true) or_return
-	expect(f, .Colon, ":") or_return
-	put(f, ": ")
-	mem_type(f) or_return
-	expect(f, .At, "@") or_return
-	put(f, " @")
-	value(f) or_return
-	expect(f, .Comma, ",") or_return
-	put(f, ",")
-	return end_of_line(f)
-}
-
-@(private = "file")
-data_decl :: proc(f: ^Formatter) -> bool {
-	put(f, text(f, take(f)))
-	if kind(f) == .Attr {
-		if text(f, f.tokens[f.pos]) != "#align" { return wrong_attribute(f, "data") }
-		take(f)
-		put(f, " #align ")
-		value(f) or_return
-	}
-	put(f, " ")
-	switch w := word(f); {
-	case kind(f) == .String:
-		string_literal(f, "") or_return
-	case w == "zero":
-		take(f)
-		put(f, "zero ")
-		value(f) or_return
-	case is_scalar_type(w):
-		take(f)
-		put(f, w)
-		put(f, " ")
-		if kind(f) == .Open_Bracket {
-			open_group(f, .Open_Bracket, "[") or_return
-			list(f, value) or_return
-			close_group(f, .Close_Bracket, ", or ]", "]") or_return
-		} else {
-			value(f) or_return
+	if !own_line { put(f, " ") }
+	if locals, has := fn.locals.?; has {
+		put(f, "[")
+		for l, i in locals {
+			if i > 0 { put(f, ", ") }
+			put(f, l.name.text, ": ")
+			if l.slot { put(f, "slot ") }
+			write_mem_type(&f.line.text, l.type)
 		}
-	case:
-		return unexpected(f, "a data value")
+		put(f, "] ")
 	}
-	return end_of_line(f)
+	put(f, "{")
+	take_line(f, fn.opening.end)
+	print_lines(f, body, 1)
 }
 
+// Lines at indent, a run of blank lines kept as one and none first, then
+// their } one level left.
 @(private = "file")
-fn_decl :: proc(f: ^Formatter) -> bool {
-	take(f)
-	put(f, "fn")
-	f.breaks_ignored += 1
-	if kind(f) == .String {
-		convention := quote(unquote(f, take(f)))
-		if convention != `"c"` {
-			put(f, " ")
-			put(f, convention)
-			put(f, " ")
-		}
-	}
-	params(f) or_return
-	if kind(f) == .Arrow {
-		take(f)
-		put(f, " -> ")
-		open_group(f, .Open_Paren, "(") or_return
-		list(f, param) or_return
-		close_group(f, .Close_Paren, ", or )", ")") or_return
-	}
-	own_line := kind(f) == .Attr
-	if own_line {
-		append(&f.lines, f.line)
-		attributes(f) or_return
-		open_line(f, 1, false, true)
-	}
-	#partial switch kind(f) {
-	case .Dashes:
-		take(f)
-		put(f, "---" if own_line else " ---")
-		f.breaks_ignored -= 1
-		return end_of_line(f)
-	case .Open_Bracket, .Open_Brace:
-		if !own_line { put(f, " ") }
-		if kind(f) == .Open_Bracket {
-			open_group(f, .Open_Bracket, "[") or_return
-			list(f, local) or_return
-			close_group(f, .Close_Bracket, ", or ]", "]") or_return
-			put(f, " ")
-		}
-		open_brace(f) or_return
-		lines_until_close(f, 1, l1_line) or_return
-		return close_brace(f, 0)
-	}
-	return unexpected(f, "--- or {")
-}
-
-// The attributes of a function, each on its own line, in canonical order.
-@(private = "file")
-attributes :: proc(f: ^Formatter) -> bool {
-	found: [len(CONTRACT)]Line
-	has: [len(CONTRACT)]bool
-	for kind(f) == .Attr {
-		first := f.tokens[f.pos]
-		index, known := slice.linear_search(CONTRACT[:], text(f, first)[1:])
-		if !known { return wrong_attribute(f, "a function") }
-		before := f.tokens[f.pos - 1].end
-		starts_line := f.around[f.pos].line_break
-		open_line(f, 1, false, true)
-		attribute(f, index) or_return
-		if has[index] {
-			last := f.tokens[f.pos - 1].end
-			fix: Maybe(Fix)
-			if strings.to_string(found[index].text) == strings.to_string(f.line.text) {
-				// On a line of its own the whole line goes, its LF too.
-				from, to := before, last
-				if starts_line {
-					from = first.start
-					for f.source[from - 1] != '\n' { from -= 1 }
-					if to < len(f.source) && f.source[to] == '\n' { to += 1 }
-				}
-				fix = Fix{true, edits({{{from, to}, ""}})}
+print_lines :: proc(f: ^Formatter, lines: []Body_Line, indent: int) {
+	for line, i in lines {
+		open_line(f, indent, i > 0 && blank_before(f), false)
+		switch l in line {
+		case Label_Line:
+			f.line.indent -= 1
+			put(f, l.label.text, ":")
+			take_line(f, l.span.end)
+		case Instruction:
+			put(f, l.mnemonic.text)
+			for s in l.suffixes { put(f, ".", s.text) }
+			if len(l.operands) > 0 { put(f, " ") }
+			write_operands(&f.line.text, l.operands)
+			take_line(f, l.span.end)
+		case Call:
+			put(f, "call ")
+			if l.grouped { put(f, "(") }
+			for d, j in l.dests {
+				if j > 0 { put(f, ", ") }
+				put(f, d.text)
 			}
-			return fail(f, .E0206, {first.start, last}, {{"attr", text(f, first)}}, fix)
+			if l.grouped { put(f, ")") }
+			if len(l.dests) > 0 { put(f, ", ") }
+			write_qualified(&f.line.text, l.callee)
+			put(f, "(")
+			write_operands(&f.line.text, l.args)
+			put(f, ")")
+			take_line(f, l.span.end)
+		case L0_Block:
+			put(f, l.target.text, " [")
+			for c, j in l.clauses {
+				if j > 0 { put(f, "; ") }
+				write_clause(&f.line.text, c)
+			}
+			put(f, "] {")
+			take_line(f, l.header.end)
+			print_lines(f, l.lines, indent + 1)
 		}
-		found[index] = f.line
-		has[index] = true
 	}
-	for line, i in found {
-		if has[i] { append(&f.lines, line) }
-	}
-	return true
+	close_brace(f, indent - 1)
+}
+
+// The } of a block that opens lines, on its own line at indent.
+@(private = "file")
+close_brace :: proc(f: ^Formatter, indent: int) {
+	open_line(f, indent, false, true)
+	put(f, "}")
+	take_line(f, f.tokens[f.pos].end)
 }
 
 @(private = "file")
-attribute :: proc(f: ^Formatter, index: int) -> bool {
-	put(f, text(f, take(f)))
-	switch CONTRACT[index] {
-	case "export":
-		if kind(f) == .String {
-			put(f, " ")
-			string_literal(f, "") or_return
+write_params :: proc(b: ^strings.Builder, params: []Param) {
+	strings.write_byte(b, '(')
+	for pm, i in params {
+		if i > 0 { strings.write_string(b, ", ") }
+		fmt.sbprint(b, pm.name.text, ": ", pm.type.text, sep = "")
+	}
+	strings.write_byte(b, ')')
+}
+
+@(private = "file")
+write_data_value :: proc(b: ^strings.Builder, value: Data_Value) {
+	switch v in value {
+	case String_Literal:
+		strings.write_string(b, quote(transmute([]byte)v.value))
+	case Data_Scalar:
+		fmt.sbprint(b, v.type.text, "")
+		write_expr(b, v.value, false)
+	case Data_Array:
+		fmt.sbprint(b, v.type.text, "[", sep = " ")
+		for e, i in v.values {
+			if i > 0 { strings.write_string(b, ", ") }
+			write_expr(b, e, false)
 		}
-	case "reads", "writes":
-		put(f, " ")
-		if w := word(f); w == "none" || w == "any" {
-			put(f, text(f, take(f)))
-			return true
+		strings.write_byte(b, ']')
+	case Data_Zero:
+		strings.write_string(b, "zero ")
+		write_expr(b, v.count, false)
+	}
+}
+
+@(private = "file")
+write_mem_type :: proc(b: ^strings.Builder, m: Mem_Type) {
+	for count in m.counts {
+		strings.write_byte(b, '[')
+		write_expr(b, count, false)
+		strings.write_byte(b, ']')
+	}
+	strings.write_string(b, m.element.text)
+}
+
+@(private = "file")
+write_attribute :: proc(b: ^strings.Builder, a: Attribute) {
+	strings.write_string(b, ATTRIBUTE_NAMES[a.kind])
+	switch a.kind {
+	case .Entry:
+	case .Export:
+		if symbol, has := a.symbol.?; has {
+			strings.write_byte(b, ' ')
+			strings.write_string(b, quote(transmute([]byte)symbol.value))
 		}
-		return list(f, region)
-	case "align":
-		put(f, " ")
-		return list(f, align_item)
-	case "cpu":
-		put(f, " ")
-		return list(f, any_name)
-	case "fp":
-		put(f, " ")
-		if w := word(f); w != "strict" && w != "reassociate" { return unexpected(f, "strict or reassociate") }
-		put(f, text(f, take(f)))
-	case "clobber":
-		put(f, " ")
-		return list(f, clobber)
-	}
-	return true
-}
-
-// A region: a name, and the bytes of it in [ ] when the [ is written
-// straight after the name.
-@(private = "file")
-region :: proc(f: ^Formatter) -> bool {
-	any_name(f) or_return
-	if kind(f) != .Open_Bracket || f.tokens[f.pos].start != f.tokens[f.pos - 1].end { return true }
-	open_group(f, .Open_Bracket, "[") or_return
-	value(f) or_return
-	expect(f, .Colon, ":") or_return
-	put(f, " : ")
-	value(f) or_return
-	return close_group(f, .Close_Bracket, "]", "]")
-}
-
-@(private = "file")
-align_item :: proc(f: ^Formatter) -> bool {
-	any_name(f) or_return
-	put(f, " ")
-	return value(f)
-}
-
-@(private = "file")
-clobber :: proc(f: ^Formatter) -> bool {
-	any_name(f) or_return
-	if kind(f) == .Dot {
-		take(f)
-		put(f, ".")
-		return any_name(f)
-	}
-	return true
-}
-
-@(private = "file")
-params :: proc(f: ^Formatter) -> bool {
-	open_group(f, .Open_Paren, "(") or_return
-	if kind(f) != .Close_Paren { list(f, param) or_return }
-	return close_group(f, .Close_Paren, ", or )", ")")
-}
-
-@(private = "file")
-param :: proc(f: ^Formatter) -> bool {
-	name(f, true) or_return
-	expect(f, .Colon, ":") or_return
-	put(f, ": ")
-	return reg_type(f)
-}
-
-@(private = "file")
-local :: proc(f: ^Formatter) -> bool {
-	name(f, true) or_return
-	expect(f, .Colon, ":") or_return
-	put(f, ": ")
-	if word(f) == "slot" {
-		take(f)
-		put(f, "slot ")
-		return mem_type(f)
-	}
-	return reg_type(f)
-}
-
-@(private = "file")
-reg_type :: proc(f: ^Formatter) -> bool {
-	w := word(f)
-	if !slice.contains(REG_TYPES[:], w) { return unexpected(f, "a register type") }
-	put(f, text(f, take(f)))
-	return true
-}
-
-@(private = "file")
-mem_type :: proc(f: ^Formatter) -> bool {
-	if kind(f) == .Open_Bracket {
-		open_group(f, .Open_Bracket, "[") or_return
-		value(f) or_return
-		close_group(f, .Close_Bracket, "]", "]") or_return
-		return mem_type(f)
-	}
-	if kind(f) != .Ident { return unexpected(f, "a type") }
-	put(f, text(f, take(f)))
-	return true
-}
-
-@(private = "file")
-l1_line :: proc(f: ^Formatter) -> bool {
-	return body_line(f, false)
-}
-
-@(private = "file")
-l0_line :: proc(f: ^Formatter) -> bool {
-	return body_line(f, true)
-}
-
-// A label line, an L0 block, or an instruction.
-@(private = "file")
-body_line :: proc(f: ^Formatter, in_l0: bool) -> bool {
-	if kind(f) == .Label {
-		f.line.indent -= 1
-		put(f, text(f, take(f)))
-		expect(f, .Colon, ":") or_return
-		put(f, ":")
-		return end_of_line(f)
-	}
-	if !in_l0 && word(f) == "x64" { return l0_block(f) }
-	if word(f) == "call" {
-		if in_l0 { return fail(f, .E0212, token_span(f), {}) }
-		return call(f)
-	}
-	if kind(f) != .Ident { return unexpected(f, "an operation") }
-	put(f, text(f, take(f)))
-	for kind(f) == .Dot {
-		take(f)
-		put(f, ".")
-		any_name(f) or_return
-	}
-	if !at_line_end(f) {
-		put(f, " ")
-		list(f, operand) or_return
-	}
-	return end_of_line(f)
-}
-
-@(private = "file")
-call :: proc(f: ^Formatter) -> bool {
-	take(f)
-	put(f, "call ")
-	if kind(f) == .Open_Paren {
-		open_group(f, .Open_Paren, "(") or_return
-		list(f, any_name) or_return
-		close_group(f, .Close_Paren, ", or )", ")") or_return
-		expect(f, .Comma, ",") or_return
-		put(f, ", ")
-	} else if kind(f) == .Ident && kind_after(f) == .Comma {
-		any_name(f) or_return
-		take(f)
-		put(f, ", ")
-	}
-	any_name(f) or_return
-	if kind(f) == .Dot {
-		take(f)
-		put(f, ".")
-		any_name(f) or_return
-	}
-	open_group(f, .Open_Paren, "(") or_return
-	if kind(f) != .Close_Paren { list(f, operand) or_return }
-	close_group(f, .Close_Paren, ", or )", ")") or_return
-	return end_of_line(f)
-}
-
-@(private = "file")
-Clause :: struct {
-	token:      Token,
-	order:      int,
-	start, end: int, // its text in the line
-}
-
-@(private = "file")
-l0_block :: proc(f: ^Formatter) -> bool {
-	take(f)
-	put(f, "x64 ")
-	open_group(f, .Open_Bracket, "[") or_return
-	clauses := make([dynamic]Clause)
-	for {
-		order, known := slice.linear_search(CLAUSES[:], word(f))
-		if !known { return unexpected(f, "in, out, scratch or clobber") }
-		first := take(f)
-		start := strings.builder_len(f.line.text)
-		put(f, CLAUSES[order])
-		put(f, " ")
-		list(f, clobber if order == 3 else bind) or_return
-		append(&clauses, Clause{first, order, start, strings.builder_len(f.line.text)})
-		if kind(f) != .Semicolon { break }
-		take(f)
-		put(f, "; ")
-	}
-	last := f.tokens[f.pos - 1].end
-	close_group(f, .Close_Bracket, "; or ]", "]") or_return
-
-	for i in 1 ..< len(clauses) {
-		if clauses[i].order > clauses[i - 1].order { continue }
-		bad := clauses[i].token
-		seen: [len(CLAUSES)]bool
-		repeated := false
-		for c in clauses {
-			repeated ||= seen[c.order]
-			seen[c.order] = true
+	case .Reads, .Writes:
+		strings.write_byte(b, ' ')
+		if w, has := a.word.?; has {
+			strings.write_string(b, w.text)
+			return
 		}
-		fix: Maybe(Fix)
-		// No fix when a comment stands among the clauses: it would be lost.
-		if !repeated && !strings.contains(f.source[clauses[0].token.start:last], "//") {
-			from := clauses[0].token.start
-			slice.sort_by(clauses[:], proc(a, b: Clause) -> bool { return a.order < b.order })
-			line := strings.to_string(f.line.text)
-			parts := make([]string, len(clauses))
-			for c, j in clauses { parts[j] = line[c.start:c.end] }
-			fix = Fix{true, edits({{{from, last},strings.join(parts, "; ")}})}
+		for r, i in a.regions {
+			if i > 0 { strings.write_string(b, ", ") }
+			strings.write_string(b, r.name.text)
+			if range, has := r.range.?; has {
+				strings.write_byte(b, '[')
+				write_expr(b, range[0], false)
+				strings.write_string(b, " : ")
+				write_expr(b, range[1], false)
+				strings.write_byte(b, ']')
+			}
 		}
-		return fail(f, .E0209, {bad.start, bad.end}, {{"clause", text(f, bad)}}, fix)
+	case .Align:
+		for item, i in a.aligns {
+			strings.write_string(b, ", " if i > 0 else " ")
+			fmt.sbprint(b, item.name.text, "")
+			write_expr(b, item.value, false)
+		}
+	case .Cpu:
+		for feature, i in a.features {
+			strings.write_string(b, ", " if i > 0 else " ")
+			strings.write_string(b, feature.text)
+		}
+	case .Fp:
+		fmt.sbprint(b, "", a.word.?.text)
+	case .Clobber:
+		write_clobbers(b, a.clobbers, " ")
 	}
-	put(f, " ")
-	open_brace(f) or_return
-	lines_until_close(f, 2, l0_line) or_return
-	return close_brace(f, 1)
 }
 
 @(private = "file")
-bind :: proc(f: ^Formatter) -> bool {
-	any_name(f) or_return
-	if kind(f) == .Equals {
-		take(f)
-		put(f, " = ")
-		return any_name(f)
+write_clause :: proc(b: ^strings.Builder, c: Clause) {
+	strings.write_string(b, CLAUSE_NAMES[c.kind])
+	if c.kind == .Clobber {
+		write_clobbers(b, c.clobbers, " ")
+		return
 	}
-	return true
+	for bind, i in c.binds {
+		strings.write_string(b, ", " if i > 0 else " ")
+		strings.write_string(b, bind.name.text)
+		if pin, has := bind.pin.?; has { fmt.sbprint(b, " =", pin.text) }
+	}
+}
+
+// The clobbers, the first after first.
+@(private = "file")
+write_clobbers :: proc(b: ^strings.Builder, clobbers: []Qualified, first: string) {
+	for q, i in clobbers {
+		strings.write_string(b, ", " if i > 0 else first)
+		write_qualified(b, q)
+	}
 }
 
 @(private = "file")
-operand :: proc(f: ^Formatter) -> bool {
-	#partial switch kind(f) {
-	case .Open_Bracket:
-		open_group(f, .Open_Bracket, "[") or_return
-		expression(f, true) or_return
-		return close_group(f, .Close_Bracket, "]", "]")
-	case .Amp:
-		take(f)
-		put(f, "&")
-		return any_name(f)
-	case .Label:
-		put(f, text(f, take(f)))
-		return true
+write_qualified :: proc(b: ^strings.Builder, q: Qualified) {
+	strings.write_string(b, q.first.text)
+	if second, has := q.second.?; has {
+		strings.write_byte(b, '.')
+		strings.write_string(b, second.text)
 	}
-	return value(f)
 }
 
 @(private = "file")
-value :: proc(f: ^Formatter) -> bool {
-	return expression(f, false)
+write_operands :: proc(b: ^strings.Builder, operands: []Operand) {
+	for o, i in operands {
+		if i > 0 { strings.write_string(b, ", ") }
+		switch v in o {
+		case Expr:
+			write_expr(b, v, false)
+		case Memory:
+			strings.write_byte(b, '[')
+			write_expr(b, v.address, true)
+			strings.write_byte(b, ']')
+		case Address:
+			strings.write_byte(b, '&')
+			strings.write_string(b, v.name.text)
+		case Nil:
+			strings.write_string(b, "nil")
+		case Name:
+			strings.write_string(b, v.text)
+		}
+	}
 }
 
 // An expression; in a memory operand (rule 19) a written *1 is dropped and
 // + - is written -.
 @(private = "file")
-expression :: proc(f: ^Formatter, memory: bool) -> bool {
-	term(f, memory) or_return
-	for {
-		#partial switch kind(f) {
-		case .Plus:
-			take(f)
-			if memory && kind(f) == .Minus {
-				take(f)
-				put(f, " - ")
-			} else {
-				put(f, " + ")
-			}
-		case .Minus:
-			take(f)
-			put(f, " - ")
+write_expr :: proc(b: ^strings.Builder, e: Expr, memory: bool) {
+	for t, i in e.terms {
+		minus_written := false
+		switch {
+		case i == 0:
+		case t.minus:
+			strings.write_string(b, " - ")
+		case memory && t.factors[0].negative:
+			strings.write_string(b, " - ")
+			minus_written = true
 		case:
-			return true
+			strings.write_string(b, " + ")
 		}
-		term(f, memory) or_return
-	}
-}
-
-@(private = "file")
-term :: proc(f: ^Formatter, memory: bool) -> bool {
-	unary(f, memory) or_return
-	for kind(f) == .Star {
-		take(f)
-		if memory && kind(f) == .Int && is_one(text(f, f.tokens[f.pos])) {
-			take(f)
-			continue
-		}
-		put(f, "*")
-		unary(f, memory) or_return
-	}
-	return true
-}
-
-@(private = "file")
-unary :: proc(f: ^Formatter, memory: bool) -> bool {
-	if kind(f) == .Minus {
-		take(f)
-		put(f, "-")
-	}
-	#partial switch kind(f) {
-	case .Int:
-		put(f, canonical_int(text(f, take(f))))
-	case .Float:
-		put(f, text(f, take(f)))
-	case .Ident:
-		w := text(f, take(f))
-		put(f, w)
-		if (w == "len" || w == "size_of" || w == "align_of") && kind(f) == .Open_Paren {
-			open_group(f, .Open_Paren, "(") or_return
-			any_name(f) or_return
-			return close_group(f, .Close_Paren, ")", ")")
-		}
-		if kind(f) == .Dot {
-			take(f)
-			put(f, ".")
-			return any_name(f)
-		}
-	case .Open_Paren:
-		open_group(f, .Open_Paren, "(") or_return
-		expression(f, memory) or_return
-		return close_group(f, .Close_Paren, ")", ")")
-	case:
-		return unexpected(f, "a value")
-	}
-	return true
-}
-
-// A name; declared ones are checked against the reserved words.
-@(private = "file")
-name :: proc(f: ^Formatter, declared: bool) -> bool {
-	if kind(f) != .Ident { return unexpected(f, "a name") }
-	t := f.tokens[f.pos]
-	w := text(f, t)
-	if declared && (slice.contains(RESERVED[:], w) || is_register(w)) {
-		return fail(f, .E0210, {t.start, t.end}, {{"word", w}})
-	}
-	if declared && slice.contains(KEPT[:], w) {
-		return fail(f, .E0211, {t.start, t.end}, {{"word", w}})
-	}
-	put(f, text(f, take(f)))
-	return true
-}
-
-@(private = "file")
-any_name :: proc(f: ^Formatter) -> bool {
-	return name(f, false)
-}
-
-@(private = "file")
-string_literal :: proc(f: ^Formatter, expected: string) -> bool {
-	if kind(f) != .String { return unexpected(f, expected) }
-	put(f, quote(unquote(f, take(f))))
-	return true
-}
-
-// An attribute the declaration does not take: E0208 when the grammar knows it,
-// else E0207, with the one known attribute one letter away as a likely fix.
-@(private = "file")
-wrong_attribute :: proc(f: ^Formatter, on: string) -> bool {
-	t := f.tokens[f.pos]
-	written := text(f, t)
-	if slice.contains(ATTRIBUTES[:], written[1:]) {
-		return fail(f, .E0208, {t.start, t.end}, {{"attr", written}, {"kind", on}})
-	}
-	near := ""
-	count := 0
-	for known in ATTRIBUTES {
-		if one_edit(written[1:], known) {
-			near = known
-			count += 1
+		for fa, j in t.factors {
+			if j > 0 {
+				if memory && fa.kind == .Int && !fa.negative && is_one(fa.text) { continue }
+				strings.write_byte(b, '*')
+			}
+			if fa.negative && !(j == 0 && minus_written) { strings.write_byte(b, '-') }
+			switch fa.kind {
+			case .Int:
+				strings.write_string(b, canonical_int(fa.text))
+			case .Float:
+				strings.write_string(b, fa.text)
+			case .Name:
+				write_qualified(b, fa.name)
+			case .Len, .Size_Of, .Align_Of:
+				fmt.sbprint(b, BUILTINS[fa.kind], "(", fa.name.first.text, ")", sep = "")
+			case .Group:
+				strings.write_byte(b, '(')
+				write_expr(b, fa.group^, memory)
+				strings.write_byte(b, ')')
+			}
 		}
 	}
-	fix: Maybe(Fix)
-	if count == 1 { fix = Fix{false, edits({{{t.start, t.end}, strings.concatenate({"#", near})}})} }
-	return fail(f, .E0207, {t.start, t.end}, {{"attr", written}}, fix)
 }
 
 @(private = "file")
-attribute_named :: proc(f: ^Formatter, written: string) -> bool {
-	if kind(f) != .Attr || text(f, f.tokens[f.pos]) != written { return unexpected(f, written) }
+put :: proc(f: ^Formatter, parts: ..string) {
+	for s in parts { strings.write_string(&f.line.text, s) }
+}
+
+// The tokens up to the next { taken into the line, which then ends: the
+// header of a layout or an import.
+@(private = "file")
+take_opening :: proc(f: ^Formatter) {
+	for f.tokens[f.pos].kind != .Open_Brace { take(f) }
 	take(f)
-	put(f, written)
-	put(f, " ")
-	return true
-}
-
-@(private = "file")
-list :: proc(f: ^Formatter, item: proc(f: ^Formatter) -> bool) -> bool {
-	item(f) or_return
-	for kind(f) == .Comma {
-		take(f)
-		put(f, ", ")
-		item(f) or_return
-	}
-	return true
-}
-
-@(private = "file")
-open_group :: proc(f: ^Formatter, open: Token_Kind, written: string) -> bool {
-	if kind(f) != open { return unexpected(f, written) }
-	append(&f.opens, take(f))
-	f.breaks_ignored += 1
-	put(f, written)
-	return true
-}
-
-@(private = "file")
-close_group :: proc(f: ^Formatter, close: Token_Kind, expected, written: string) -> bool {
-	if kind(f) != close { return unexpected(f, expected) }
-	take(f)
-	pop(&f.opens)
-	f.breaks_ignored -= 1
-	put(f, written)
-	return true
-}
-
-// A { that opens lines: it ends its own line, and a function's header.
-@(private = "file")
-open_brace :: proc(f: ^Formatter) -> bool {
-	if kind(f) != .Open_Brace { return unexpected(f, "{") }
-	append(&f.opens, take(f))
-	f.breaks_ignored = 0
-	put(f, "{")
-	return end_of_line(f)
-}
-
-@(private = "file")
-close_brace :: proc(f: ^Formatter, indent: int) -> bool {
-	open_line(f, indent, false, true)
-	take(f)
-	pop(&f.opens)
-	put(f, "}")
-	return end_of_line(f)
-}
-
-// Lines read by read until the }, which stays unread. A run of blank lines
-// becomes one, and none starts the lines.
-@(private = "file")
-lines_until_close :: proc(f: ^Formatter, indent: int, read: proc(f: ^Formatter) -> bool) -> bool {
-	first := true
-	for kind(f) != .Close_Brace {
-		if kind(f) == .End { return unexpected(f, "}") }
-		open_line(f, indent, !first && blank_before(f), false)
-		read(f) or_return
-		first = false
-	}
-	return true
-}
-
-@(private = "file")
-expect :: proc(f: ^Formatter, want: Token_Kind, expected: string) -> bool {
-	if kind(f) != want { return unexpected(f, expected) }
-	take(f)
-	return true
-}
-
-// The diagnostic for what stands where expected should: E0205 for a closing
-// bracket with nothing open to close, E0204 when an open bracket cannot be
-// closed any more, else E0201.
-@(private = "file")
-unexpected :: proc(f: ^Formatter, expected: string) -> bool {
-	t := f.tokens[f.pos]
-	k := kind(f)
-	found := text(f, t)
-	span := Span{t.start, t.end}
-	// The end of a line or of the file is shown just after the last token.
-	if k == .End || k == .Newline {
-		found = "the end of the file" if k == .End else "the end of the line"
-		after := f.tokens[max(f.pos - 1, 0)].end
-		span = {after, after}
-	}
-	closes := k == .Close_Paren || k == .Close_Bracket || k == .Close_Brace
-	if closes {
-		matched := false
-		for open in f.opens {
-			matched ||= opener(k) == open.kind
-		}
-		if !matched { return fail(f, .E0205, span, {{"close", found}}) }
-	}
-	if len(f.opens) > 0 {
-		inner := f.opens[len(f.opens) - 1]
-		mismatch := closes && opener(k) != inner.kind
-		cut := (k == .Open_Brace || k == .Dashes) && inner.kind != .Open_Brace
-		if k == .End || mismatch || cut {
-			note := make([]Note, 1)
-			note[0] = {{inner.start, inner.end}, "opened here"}
-			fail(f, .E0204, span, {{"open", text(f, inner)}})
-			f.diagnostics[len(f.diagnostics) - 1].notes = note
-			return false
-		}
-	}
-	return fail(f, .E0201, span, {{"expected", expected}, {"found", found}})
-}
-
-@(private = "file")
-opener :: proc(close: Token_Kind) -> Token_Kind {
-	#partial switch close {
-	case .Close_Paren:
-		return .Open_Paren
-	case .Close_Bracket:
-		return .Open_Bracket
-	}
-	return .Open_Brace
-}
-
-// After an error, the reading goes on at the next declaration: a line that
-// starts with a name and ::, or with import or use. The declaration left is
-// said once, as a note.
-@(private = "file")
-recover :: proc(f: ^Formatter) {
-	if f.decl.kind == .Ident {
-		d := &f.diagnostics[len(f.diagnostics) - 1]
-		notes := make([dynamic]Note)
-		append(&notes, ..d.notes)
-		append(&notes, Note{{f.decl.start, f.decl.end}, fmt.aprintf("rest of %s not checked", text(f, f.decl))})
-		d.notes = notes[:]
-	}
-	start := f.pos
-	for f.tokens[f.pos].kind != .End {
-		if f.pos > start && starts_declaration(f) { break }
-		f.pos += 1
-	}
-	clear(&f.opens)
-	f.breaks_ignored = 0
-	f.fresh = true
-}
-
-@(private = "file")
-starts_declaration :: proc(f: ^Formatter) -> bool {
-	t := f.tokens[f.pos]
-	if t.kind != .Ident || t.start > 0 && f.source[t.start - 1] != '\n' { return false }
-	w := text(f, t)
-	return f.tokens[f.pos + 1].kind == .Double_Colon || w == "import" || w == "use"
-}
-
-@(private = "file")
-fail :: proc(f: ^Formatter, code: Code, span: Span, args: []Arg, fix: Maybe(Fix) = nil) -> bool {
-	d := diagnostic(code, span, args)
-	d.fix = fix
-	append(&f.diagnostics, d)
-	return false
-}
-
-// The kind of the next token, or Newline where a line ends and that counts.
-@(private = "file")
-kind :: proc(f: ^Formatter) -> Token_Kind {
-	k := f.tokens[f.pos].kind
-	if k != .End && !f.fresh && f.breaks_ignored == 0 && f.around[f.pos].line_break { return .Newline }
-	return k
-}
-
-// The kind of the token after the next, both on one line.
-@(private = "file")
-kind_after :: proc(f: ^Formatter) -> Token_Kind {
-	if f.around[f.pos + 1].line_break { return .Newline }
-	return f.tokens[f.pos + 1].kind
-}
-
-@(private = "file")
-at_line_end :: proc(f: ^Formatter) -> bool {
-	k := kind(f)
-	return k == .Newline || k == .End
-}
-
-@(private = "file")
-end_of_line :: proc(f: ^Formatter) -> bool {
-	if !at_line_end(f) { return unexpected(f, "the end of the line") }
 	append(&f.lines, f.line)
-	f.fresh = true
-	return true
 }
 
+// The tokens before end taken into the line, which then ends.
 @(private = "file")
-word :: proc(f: ^Formatter) -> string {
-	if kind(f) != .Ident { return "" }
-	return text(f, f.tokens[f.pos])
+take_line :: proc(f: ^Formatter, end: int) {
+	take_through(f, end)
+	append(&f.lines, f.line)
 }
 
+// The tokens that start before end taken into the line.
 @(private = "file")
-text :: proc(f: ^Formatter, t: Token) -> string {
-	return f.source[t.start:t.end]
-}
-
-@(private = "file")
-token_span :: proc(f: ^Formatter) -> Span {
-	t := f.tokens[f.pos]
-	return {t.start, t.end}
+take_through :: proc(f: ^Formatter, end: int) {
+	for f.tokens[f.pos].start < end { take(f) }
 }
 
 @(private = "file")
@@ -1073,11 +497,10 @@ open_line :: proc(f: ^Formatter, indent: int, blank, tight: bool) {
 
 // Takes the next token into the line, with its comments.
 @(private = "file")
-take :: proc(f: ^Formatter) -> Token {
+take :: proc(f: ^Formatter) {
 	t := f.tokens[f.pos]
 	a := f.around[f.pos]
 	if t.kind != .End { f.pos += 1 }
-	f.fresh = false
 	leading := !f.line.taken
 	f.line.taken = true
 	for c, i in a.comments {
@@ -1088,17 +511,11 @@ take :: proc(f: ^Formatter) -> Token {
 		if f.line.comment != "" { append(&f.line.above, Comment_Line{f.line.comment, false}) }
 		f.line.comment = comment_text(f, a.trailing)
 	}
-	return t
 }
 
 @(private = "file")
 comment_text :: proc(f: ^Formatter, span: Span) -> string {
 	return strings.trim_right(f.source[span.start:span.end], " \t")
-}
-
-@(private = "file")
-put :: proc(f: ^Formatter, s: string) {
-	strings.write_string(&f.line.text, s)
 }
 
 @(private = "file")
@@ -1125,37 +542,6 @@ write_line :: proc(out: ^strings.Builder, blank: bool, indent: int, text, commen
 		strings.write_string(out, comment)
 	}
 	strings.write_byte(out, '\n')
-}
-
-// The bytes a string literal stands for; the lexer has checked its escapes.
-@(private = "file")
-unquote :: proc(f: ^Formatter, t: Token) -> []byte {
-	s := f.source[t.start + 1:t.end - 1]
-	out := make([dynamic]byte)
-	for i := 0; i < len(s); i += 1 {
-		if s[i] != '\\' {
-			append(&out, s[i])
-			continue
-		}
-		i += 1
-		switch s[i] {
-		case 'n':
-			append(&out, '\n')
-		case 't':
-			append(&out, '\t')
-		case 'r':
-			append(&out, '\r')
-		case '0':
-			append(&out, 0)
-		case 'x':
-			value, _ := strconv.parse_uint(s[i + 1:i + 3], 16)
-			append(&out, byte(value))
-			i += 2
-		case:
-			append(&out, s[i])
-		}
-	}
-	return out[:]
 }
 
 // bytes as a string literal in canonical spelling (rule 20), with its quotes.
@@ -1211,57 +597,9 @@ canonical_int :: proc(written: string) -> string {
 	return strings.concatenate({"0x", strings.to_upper(written[2:])})
 }
 
-@(private = "file")
+// Whether an integer as written is 1, in any base and with any leading zeros.
 is_one :: proc(written: string) -> bool {
 	digits := written
 	if strings.has_prefix(written, "0x") || strings.has_prefix(written, "0b") { digits = written[2:] }
 	return strings.trim_left(digits, "0") == "1"
-}
-
-@(private = "file")
-is_scalar_type :: proc(w: string) -> bool {
-	return slice.contains(SCALAR_TYPES[:], w)
-}
-
-// The x64 register names of language.md, Reserved words.
-is_register :: proc(w: string) -> bool {
-	if slice.contains(REGISTERS[:], w) { return true }
-	if rest, ok := numbered(w, "r", 8, 15); ok && (rest == "" || rest == "d" || rest == "w" || rest == "b") { return true }
-	for prefix in ([?]string{"xmm", "ymm", "zmm"}) {
-		if rest, ok := numbered(w, prefix, 0, 31); ok && rest == "" { return true }
-	}
-	rest, ok := numbered(w, "k", 0, 7)
-	return ok && rest == ""
-}
-
-// w as prefix, a number from low to high written without a leading zero, and
-// the rest.
-@(private = "file")
-numbered :: proc(w, prefix: string, low, high: int) -> (rest: string, ok: bool) {
-	if !strings.has_prefix(w, prefix) { return }
-	digits := w[len(prefix):]
-	n := 0
-	for n < len(digits) && is_digit(digits[n], 10) { n += 1 }
-	if n == 0 || n > 2 || n == 2 && digits[0] == '0' { return }
-	number, _ := strconv.parse_int(digits[:n])
-	return digits[n:], number >= low && number <= high
-}
-
-// a and b differ by one letter: one changed, added or removed.
-@(private = "file")
-one_edit :: proc(a, b: string) -> bool {
-	if len(a) == len(b) {
-		differ := 0
-		for i in 0 ..< len(a) {
-			if a[i] != b[i] { differ += 1 }
-		}
-		return differ == 1
-	}
-	short, long := a, b
-	if len(short) > len(long) { short, long = long, short }
-	if len(long) - len(short) != 1 { return false }
-	for i in 0 ..< len(long) {
-		if long[:i] == short[:i] && long[i + 1:] == short[i:] { return true }
-	}
-	return false
 }

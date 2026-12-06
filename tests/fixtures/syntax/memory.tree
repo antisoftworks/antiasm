@@ -1,0 +1,27 @@
+module memory
+layout Buf (size 32) (align 8)
+  field data ptr @0
+  field len u64 @8
+  field cap u64 @16
+  field flags u32 @24
+data table readonly u16 (array 10 20 30 40)
+data total writable u64 0
+fn push_byte
+  params b:ptr v:u8
+  results ok:u8
+  locals d:ptr n:u64 c:u64 w:u64
+  body
+    mov n [(+ b Buf.len)]
+    mov c [(+ b Buf.cap)]
+    setb ok n c
+    jz ok .full
+    mov d [(+ b Buf.data)]
+    mov [(+ d n)] v
+    add.wrap n 1
+    mov [(+ b Buf.len)] n
+    mov.u32 [(+ b Buf.flags)] 0
+    movzx.u16 w [(+ table 6)]
+    lea d [(- (+ d (* n 2)) 1)]
+    mov [total] w
+    label .full
+    ret

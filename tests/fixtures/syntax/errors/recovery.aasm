@@ -1,0 +1,38 @@
+module recovery
+
+A :: u32 1
+
+bad_one :: fn() -> (r: u32) {
+	mov r, +
+	ret
+}
+
+good_one :: fn() -> (r: u32) {
+	mov r, 1
+	ret
+}
+
+open_one :: fn() {
+	ret
+B :: u32 2
+
+dup :: fn()
+	#cpu avx2
+	#cpu fma
+	---
+
+open_layout :: layout #size 8 #align 8 {
+	x: u64 @0,
+after_open :: fn() {
+	ret
+}
+
+u8 :: u32 3
+
+Buf :: layout #size 8 #align 8 {
+	data: ptr @0,
+}
+
+C :: u32 4
+D :: u32
+last :: fn() ---

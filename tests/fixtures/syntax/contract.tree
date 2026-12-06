@@ -1,0 +1,24 @@
+module kernels
+fn dot_f32
+  params a:ptr b:ptr n:u64
+  results d:f32
+  #export
+  #reads a[0..(* n 4)] b[0..(* n 4)]
+  #writes none
+  #align a=32 b=32
+  #cpu avx2 fma
+  #fp reassociate
+  #clobber win64.volatile
+fn fill
+  params p:ptr n:u64 v:u8
+data table readonly u8 (array 1 2 4 8)
+fn first_scaled
+  params src:ptr
+  results r:u64
+  #reads src table
+  #writes none
+  locals x:u8
+  body
+    mov x [src]
+    movzx.u8 r [(+ table 2)]
+    ret

@@ -1,0 +1,14 @@
+module add
+fn add
+  params a:u32 b:u32
+  results r:u32
+  body
+    mov r a
+    add.wrap r b
+    ret
+fn main
+  results code:u32
+  #entry
+  body
+    call code <- add 2 3
+    ret

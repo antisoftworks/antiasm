@@ -1,0 +1,16 @@
+module layouts
+layout Buf (size 32) (align 8)
+  field data ptr @0
+  field len u64 @8
+  field cap u64 @16
+  field flags u32 @24
+layout Pair (size 72) (align 8)
+  field name [8]u8 @0
+  field first Buf @8
+  field second Buf @40
+fn buf_len
+  params b:ptr
+  results n:u64
+  body
+    mov n [(+ b Buf.len)]
+    ret
