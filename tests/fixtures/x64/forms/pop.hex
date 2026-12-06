@@ -1,0 +1,20 @@
+# POP, Pop a Value From the Stack: Intel SDM vol. 2, POP. 64 bits wide by
+# default in 64-bit mode, so no REX.W; REX.B for r8 to r15 (2.2.1.2, 2.2.1.7).
+
+## POP r64
+58            # pop rax
+59            # pop rcx
+5A            # pop rdx
+5B            # pop rbx
+5C            # pop rsp
+5D            # pop rbp      # the epilogue's
+5E            # pop rsi
+5F            # pop rdi
+41 58         # pop r8
+41 59         # pop r9
+41 5A         # pop r10
+41 5B         # pop r11
+41 5C         # pop r12
+41 5D         # pop r13
+41 5E         # pop r14
+41 5F         # pop r15

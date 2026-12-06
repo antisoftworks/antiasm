@@ -1,0 +1,15 @@
+# A Windows x64 function with a frame pointer and a saved nonvolatile
+# register, taking nothing and returning 37 + 5 = 42 in EAX. Each line is
+# what encode gives; the test calls the whole natively.
+
+55                    # push rbp
+48 89 E5              # mov rbp, rsp
+41 54                 # push r12
+48 83 EC 28           # sub rsp, 40
+41 BC 05 00 00 00     # mov r12d, 5
+B8 25 00 00 00        # mov eax, 37
+44 01 E0              # add eax, r12d
+48 83 C4 28           # add rsp, 40
+41 5C                 # pop r12
+5D                    # pop rbp
+C3                    # ret

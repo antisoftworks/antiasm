@@ -1,0 +1,27 @@
+# CALL, Call Procedure: Intel SDM vol. 2, CALL, near and absolute indirect.
+# 64 bits wide by default in 64-bit mode. ModRM 11 010 rm names a register;
+# 00 010 101 is [rip + disp32], the displacement counted from the end of the
+# instruction (2.2.1.6), as an import's address in the IAT is called.
+
+## CALL r/m64
+FF D0               # call rax
+FF D1               # call rcx
+FF D2               # call rdx
+FF D3               # call rbx
+FF D4               # call rsp
+FF D5               # call rbp
+FF D6               # call rsi
+FF D7               # call rdi
+41 FF D0            # call r8
+41 FF D1            # call r9
+41 FF D2            # call r10
+41 FF D3            # call r11
+41 FF D4            # call r12
+41 FF D5            # call r13
+41 FF D6            # call r14
+41 FF D7            # call r15
+FF 15 00 00 00 00   # call [rip]
+FF 15 08 00 00 00   # call [rip + 8]
+FF 15 FC FF FF FF   # call [rip - 4]
+FF 15 FF FF FF 7F   # call [rip + 0x7FFFFFFF]
+FF 15 00 00 00 80   # call [rip - 0x80000000]

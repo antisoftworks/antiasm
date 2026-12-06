@@ -1,0 +1,21 @@
+# PUSH, Push Word, Doubleword, or Quadword Onto the Stack: Intel SDM vol. 2,
+# PUSH. 64 bits wide by default in 64-bit mode, so no REX.W; REX.B for r8 to
+# r15 (2.2.1.2, 2.2.1.7).
+
+## PUSH r64
+50            # push rax
+51            # push rcx
+52            # push rdx
+53            # push rbx
+54            # push rsp
+55            # push rbp      # the first line of a prologue with a frame pointer
+56            # push rsi
+57            # push rdi
+41 50         # push r8
+41 51         # push r9
+41 52         # push r10
+41 53         # push r11
+41 54         # push r12
+41 55         # push r13
+41 56         # push r14
+41 57         # push r15

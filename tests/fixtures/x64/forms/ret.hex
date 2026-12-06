@@ -1,0 +1,4 @@
+# RET, Return From Procedure: Intel SDM vol. 2, RET, near return.
+
+## RET
+C3            # ret

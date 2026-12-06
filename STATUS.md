@@ -104,3 +104,11 @@
 - `aasm test`: 69 of 69 pass on Windows x64, at `-o:minimal` and `-o:speed`.
 - Coverage (`aasm cover --budget 0`): 1367 of 1367 gated lines (100%) in 20 files. Cover markers: 1 (cmd/aasm/main.odin, the built-in lock, `allocation failure`). Measured, not gated: 1068 of 1094 lines of the test suites.
 - Failing cases: none. Not yet: branches (AA-2.6). Supported targets: Windows x64. Next action: AA-2.1 and AA-2.2.
+
+## 2026-12-06: x64 instruction table and encoder (AA-2.5)
+
+- src/target/x64: 43 forms of mov, add, sub, push, pop, call and ret, each citing its Intel SDM row (vol. 2, order 325383, Opcode and Instruction columns), with its operands, encoding, REX.W and flag effects. `encode` takes the shortest form, `encode_form` one named form. Refused, with the reason: a high byte beside a register that needs REX, operands no form takes (E0402), an immediate too large. Listed in docs/targets/win64.md.
+- Fixtures: tests/fixtures/x64/forms (every form, every register of each register operand, the REX edge cases r8-r15 and spl, bpl, sil, dil), select.hex (the form chosen), prologue.hex (push rbp, mov rbp, rsp, push r12, sub rsp, ..., ret, called natively: 42).
+- Tests: x64.forms, x64.select, x64.rejects, x64.byte-registers (every pair of the 20 byte registers), x64.prologue, tables.cite-matches-encoding, tables.flags-per-form (FLAG-2: against the SDM, and natively for every mov, add and sub form over edge values with all status flags clear and set), tables.no-control-state (FLAG-5: no DF or MXCSR writer in the table, and natively DF and MXCSR unchanged). All 8 pass on Windows x64 at -o:minimal. x64.forms was seen to fail on a changed byte and on a missing register, tables.cite-matches-encoding on a wrong opcode, tables.flags-per-form on wrong flag effects, both against the SDM and natively. cmd/aasm type-checks for linux_amd64, linux_arm64 and darwin_arm64.
+- Coverage: `aasm cover x64 --changed` against main: 86 of 86 changed gated lines (100%), no markers.
+- SDM revision: 325383-093, dated 2026-09-24, the one Intel's SDM page offered on 2026-12-06 (the page read, the PDF's name and date from its headers). Unchecked: the text of each cited row against that PDF, line by line. Failing cases: none. Not yet: memory operands of mov, add and sub (M3), the decoder round trip (AA-2.6). Supported targets: Windows x64. Next action: AA-2.6.
