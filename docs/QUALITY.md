@@ -6,8 +6,8 @@ The model is SQLite, which has 100% branch coverage. On top of that comes LLVM's
 
 ## Coverage
 
-- 100% of lines and of branches in `src/` and `cmd/` that a change adds or touches, measured by `aasm cover` on the tests that change brings. CI fails below that.
-- CI runs `aasm cover` on every package at 100%: src/cover, src/process, src/toolchain and cmd. A package joins when it gets there (src/debug/pdb: 320 of 322). src/testing, the tests themselves, is measured and reported in STATUS.md but not gated: the lines it misses are the reports of a failing test, which run only when a test fails.
+- 100% of lines and of branches in `src/` and `cmd/` that a change adds or touches (the tests in src/testing aside, D17), measured by `aasm cover` on the tests that change brings. CI fails below that.
+- CI runs `aasm cover` on every package at 100%: src/cover, src/process, src/toolchain and cmd. A package joins when it gets there (src/debug/pdb: 320 of 322). src/testing is measured and reported in STATUS.md but not gated (D17): the lines it misses report a failing test, and run only when one fails.
 - An exclusion is a `// cover: off (REASON)` marker on the line or block. The only accepted reasons are code for another platform, an allocation failure that cannot be forced, and a hardware fault, written `other platform`, `allocation failure` and `hardware fault`; any other reason, or a marker of another shape, fails `aasm cover`. After code, a marker excludes that line; alone on its line, the next line with code; when that line ends in `{`, its whole block. Any line comment whose text starts with `cover:` is read as a marker. The review checks every marker, and their number is reported in STATUS.md at each milestone.
 - Branch coverage counts both directions of every conditional jump. Until our own decoder reads conditional jumps (AA-2.6), only lines are counted, and branches are added then.
 - Later: MC/DC for the verifier and the encoder's operand checks, and mutation testing of the encoder (each changed byte or rule must make a test fail).
