@@ -5,6 +5,9 @@ package testing
 import "core:os"
 import "core:strings"
 
+import "../process"
+import "../toolchain"
+
 FIXTURE_RETURN_CONSTANT :: "tests/fixtures/x64/return-constant.hex"
 
 add_bootstrap_tests :: proc(suite: ^Suite) {
@@ -98,25 +101,37 @@ test_runner_no_match :: proc(t: ^T) {
 @(private = "file")
 test_runner_root :: proc(t: ^T) {
 	below, _ := os.join_path({t.root, "src", "testing"}, context.temp_allocator)
-	root, ok := find_root(below, context.temp_allocator)
+	root, ok := toolchain.find_root(below, context.temp_allocator)
 	expect(t, ok && root == t.root, "from %s the root is %q, not %q", below, root, t.root)
+	// Longer than any path Windows makes whole: no root, and no error past it.
+	too_long := strings.repeat("a", 40_000, context.temp_allocator)
+	_, absolute_err := os.get_absolute_path(too_long, context.temp_allocator)
+	expect(t, absolute_err != nil, "Windows makes a path of 40000 letters whole: the test does not reach the error")
+	root, ok = toolchain.find_root(too_long, context.temp_allocator)
+	expect(t, !ok, "a path of 40000 letters has the root %q", root)
 }
 
 // The command line, run as a person runs it.
 
 @(private = "file")
-aasm :: proc(t: ^T, args: ..string) -> Result {
+aasm :: proc(t: ^T, args: ..string) -> process.Result {
+	return aasm_in(t, "", ..args)
+}
+
+// The same, run in directory.
+@(private = "file")
+aasm_in :: proc(t: ^T, directory: string, args: ..string) -> process.Result {
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, t.exe)
 	append(&command, ..args)
-	result, ok := run_program(command[:], 30_000, context.temp_allocator)
+	result, ok := process.run(command[:], 30_000, context.temp_allocator, directory)
 	expect(t, ok, "could not start %s", t.exe)
 	expect(t, !result.timed_out, "aasm ran past 30 s")
 	return result
 }
 
 @(private = "file")
-exits :: proc(t: ^T, result: Result, code: int, parts: ..string) {
+exits :: proc(t: ^T, result: process.Result, code: int, parts: ..string) {
 	expect(t, result.code == code, "exit code: expected %d, got %d\n%s", code, result.code, result.output)
 	has(t, result.output, ..parts)
 }
@@ -146,6 +161,7 @@ test_cli_usage :: proc(t: ^T) {
 	exits(t, aasm(t, "help"), EXIT_OK, "aasm test [FILTER]", "aasm version")
 	exits(t, aasm(t), EXIT_USAGE, "aasm test [FILTER]")
 	exits(t, aasm(t, "frobnicate"), EXIT_USAGE, `unknown command "frobnicate"`)
+	exits(t, aasm(t, "cover", "--bogus"), EXIT_USAGE, `unknown option "--bogus" (aasm help)`)
 	exits(t, aasm(t, "test", "--root"), EXIT_USAGE, "--root needs a folder")
 	exits(t, aasm(t, "test", "--bogus"), EXIT_USAGE, `unknown option "--bogus"`)
 	exits(t, aasm(t, "test", "one", "two"), EXIT_USAGE, "one filter")
@@ -162,6 +178,10 @@ test_cli_filter :: proc(t: ^T) {
 	result := aasm(t, "test", "fixture.parse", "--root", t.root)
 	exits(t, result, EXIT_OK, "pass  fixture.parse-hex (", "1 tests: 1 passed")
 	exits(t, aasm(t, "test", "no-such-test", "--root", t.root), EXIT_USAGE, `no test matches "no-such-test"`)
+
+	// With no --root, the repository is found from the folder it runs in, upwards.
+	below, _ := os.join_path({t.root, "src", "testing"}, context.temp_allocator)
+	exits(t, aasm_in(t, below, "test", "fixture.parse"), EXIT_OK, "1 tests: 1 passed")
 }
 
 @(private = "file")
@@ -170,6 +190,7 @@ test_cli_list :: proc(t: ^T) {
 	result := aasm(t, "test", "fixture.", "--list", "--root", t.root)
 	exits(t, result, EXIT_OK, "fixture.parse-hex", "fixture.x64.return-constant")
 	expect(t, !strings.contains(result.output, "pass") && !strings.contains(result.output, "cli."), "--list ran or listed too much:\n%s", result.output)
+	exits(t, aasm(t, "test", "no-such-test", "--list", "--root", t.root), EXIT_USAGE, `no test matches "no-such-test"`)
 }
 
 // A broken fixture fails the run: a tree of its own whose fixture returns 41.
@@ -205,7 +226,7 @@ test_toolchain_pin :: proc(t: ^T) {
 	path, _ := os.join_path({t.root, "toolchain.lock"}, context.temp_allocator)
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if !expect(t, err == nil, "cannot read %s: %v", path, err) { return }
-	pin, ok := parse_pin(data, context.temp_allocator)
+	pin, ok := toolchain.parse_pin(data, context.temp_allocator)
 	expect(t, ok && pin.commit == t.pin.commit, "aasm was built for %s; the lock now has %s (build it again)", t.pin.commit, pin.commit)
 }
 

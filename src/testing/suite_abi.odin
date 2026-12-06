@@ -8,6 +8,9 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
+import "../process"
+import "../toolchain"
+
 add_abi_tests :: proc(suite: ^Suite) {
 	add(suite, "abi.minimal", proc(t: ^T) { run_probes(t, "minimal", {"-o:minimal"}) })
 	add(suite, "abi.speed", proc(t: ^T) { run_probes(t, "speed", {"-o:speed"}) })
@@ -41,7 +44,7 @@ run_probes :: proc(t: ^T, variant: string, flags: []string) {
 	exe := path_of(build, "abi-caller.exe")
 
 	key := fmt.tprintf("%s %s", t.pin.platforms["windows-amd64"].exe_sha256, strings.join(flags, " "))
-	callee_key := digest(key, {callee, shared})
+	callee_key := toolchain.digest(key, {callee, shared})
 	args := make([dynamic]string)
 	append(&args, compiler, "build", callee, "-build-mode:dll", fmt.tprintf("-out:%s", dll), "-vet", "-strict-style")
 	append(&args, ..flags)
@@ -52,9 +55,9 @@ run_probes :: proc(t: ^T, variant: string, flags: []string) {
 	lib := fmt.tprintf("-define:ABI_CALLEE_LIB=../../../build/abi/%s/callee.lib", variant)
 	append(&args, compiler, "build", caller, fmt.tprintf("-out:%s", exe), lib, "-vet", "-strict-style")
 	append(&args, ..flags)
-	if !build_once(t, args[:], exe, digest(callee_key, {caller, shared})) { return }
+	if !build_once(t, args[:], exe, toolchain.digest(callee_key, {caller, shared})) { return }
 
-	result, ok := run_program({exe}, 30_000)
+	result, ok := process.run({exe}, 30_000)
 	if !expect(t, ok, "could not start %s", exe) { return }
 	if result.timed_out {
 		fail(t, "the probes ran past 30 s and were stopped (> 30 s)")

@@ -1,0 +1,191 @@
+// Runs a program hidden (CREATE_NO_WINDOW), inside a job that ends it and
+// everything it started, with its stdout and stderr captured. The tests,
+// the cached builds and `aasm cover`'s debugger start programs this way.
+package process
+
+import "core:os"
+import "core:strings"
+import win "core:sys/windows"
+
+Result :: struct {
+	code:      int,
+	output:    string, // stdout and stderr, in the order written
+	timed_out: bool,
+}
+
+// A program started suspended, not yet running. close ends it if it still runs.
+Child :: struct {
+	process, thread: win.HANDLE,
+	id:              u32,
+	job:             win.HANDLE,
+	capture:         ^os.File,
+	capture_path:    string,
+}
+
+@(private)
+JOB_LIMIT_KILL_ON_CLOSE :: 0x00002000
+@(private)
+JOB_EXTENDED_LIMIT_INFORMATION :: 9
+// How long a stopped program has to go.
+GRACE_MS :: 5000
+
+@(private)
+Job_Basic_Limits :: struct {
+	per_process_time, per_job_time: i64,
+	flags:                          u32,
+	min_working_set:                uint,
+	max_working_set:                uint,
+	active_process_limit:           u32,
+	affinity:                       uint,
+	priority_class:                 u32,
+	scheduling_class:               u32,
+}
+
+@(private)
+Job_Extended_Limits :: struct {
+	basic:               Job_Basic_Limits,
+	io_counters:         [6]u64,
+	process_memory:      uint,
+	job_memory:          uint,
+	peak_process_memory: uint,
+	peak_job_memory:     uint,
+}
+
+// ProcThreadAttributeValue(ProcThreadAttributeJobList, input) of the Windows
+// SDK (processthreadsapi.h).
+@(private)
+PROC_THREAD_ATTRIBUTE_JOB_LIST :: 0x0002000D
+
+// Room for a list of one attribute; InitializeProcThreadAttributeList refuses
+// one too small, and then nothing starts.
+@(private)
+Attribute_List :: struct #align (8) {
+	bytes: [64]byte,
+}
+
+foreign import kernel32 "system:Kernel32.lib"
+
+@(private, default_calling_convention = "system")
+foreign kernel32 {
+	CreateJobObjectW        :: proc(attributes: rawptr, name: cstring16) -> win.HANDLE ---
+	SetInformationJobObject :: proc(job: win.HANDLE, class: i32, info: rawptr, length: u32) -> win.BOOL ---
+}
+
+// The command line as the C runtime splits it again.
+command_line :: proc(command: []string, allocator := context.allocator) -> string {
+	b := make([dynamic]byte, allocator)
+	for arg, i in command {
+		if i > 0 { append(&b, ' ') }
+		append(&b, '"')
+		slashes := 0
+		for c in transmute([]byte)arg {
+			if c == '\\' {
+				slashes += 1
+			} else {
+				if c == '"' {
+					for _ in 0 ..= slashes { append(&b, '\\') }
+				}
+				slashes = 0
+			}
+			append(&b, c)
+		}
+		for _ in 0 ..< slashes { append(&b, '\\') }
+		append(&b, '"')
+	}
+	return string(b[:])
+}
+
+// Starts command suspended in its job; debug makes this thread the debugger
+// of it and of the programs it starts (DEBUG_PROCESS). It runs in directory,
+// or in this program's working folder when that is "".
+// ok is false when it could not be started.
+start :: proc(command: []string, debug: bool, directory := "") -> (child: Child, ok: bool) {
+	// The system's folder for temporary files, which Windows can fail to name
+	// ("" with no error).
+	temp, temp_err := os.temp_dir(context.temp_allocator)
+	if temp_err != nil || temp == "" { return }
+	capture, create_err := os.create_temp_file(temp, "aasm-*.out")
+	if create_err != nil { return }
+	child.capture = capture
+	child.capture_path = strings.clone(os.name(capture), context.temp_allocator)
+
+	handle := win.HANDLE(os.fd(capture))
+	win.SetHandleInformation(handle, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT)
+
+	child.job = CreateJobObjectW(nil, nil)
+	limits := Job_Extended_Limits{basic = {flags = JOB_LIMIT_KILL_ON_CLOSE}}
+
+	// The program is made inside its job, so it never runs outside it.
+	attributes: Attribute_List
+	size := uint(size_of(attributes))
+	listed := win.InitializeProcThreadAttributeList(&attributes, 1, 0, &size)
+	defer if listed { win.DeleteProcThreadAttributeList(&attributes) }
+	startup := win.STARTUPINFOEXW{
+		StartupInfo = {
+			cb         = size_of(win.STARTUPINFOEXW),
+			dwFlags    = win.STARTF_USESTDHANDLES,
+			hStdOutput = handle,
+			hStdError  = handle,
+		},
+		lpAttributeList = &attributes,
+	}
+	flags: win.DWORD = win.CREATE_NO_WINDOW | win.CREATE_SUSPENDED | win.EXTENDED_STARTUPINFO_PRESENT
+	if debug { flags |= win.DEBUG_PROCESS }
+	info: win.PROCESS_INFORMATION
+	line := win.utf8_to_wstring(command_line(command, context.temp_allocator), context.temp_allocator)
+	folder: win.wstring = nil if directory == "" else win.utf8_to_wstring(directory, context.temp_allocator)
+	started :=
+		child.job != nil &&
+		SetInformationJobObject(child.job, JOB_EXTENDED_LIMIT_INFORMATION, &limits, size_of(limits)) &&
+		listed &&
+		win.UpdateProcThreadAttribute(&attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &child.job, size_of(win.HANDLE), nil, nil) &&
+		win.CreateProcessW(nil, line, nil, nil, true, flags, nil, folder, &startup.StartupInfo, &info)
+	if !started {
+		close(&child)
+		return
+	}
+	child.process, child.thread, child.id = info.hProcess, info.hThread, info.dwProcessId
+	return child, true
+}
+
+// What the program wrote, read after it has ended, from the start of its
+// capture.
+output :: proc(child: Child, allocator := context.allocator) -> (text: string, err: os.Error) {
+	_ = os.seek(child.capture, 0, .Start) or_return
+	data := os.read_entire_file(child.capture, allocator) or_return
+	return string(data), nil
+}
+
+// Ends the program if it still runs, with everything it started, and removes
+// its capture.
+close :: proc(child: ^Child) {
+	if child.thread != nil { win.CloseHandle(child.thread) }
+	if child.process != nil { win.CloseHandle(child.process) }
+	if child.job != nil { win.CloseHandle(child.job) }
+	// Closed before it is removed: Windows keeps an open file.
+	if child.capture != nil {
+		os.close(child.capture)
+		os.remove(child.capture_path)
+	}
+	child^ = {}
+}
+
+// Runs command to its end or until timeout_ms, when it is stopped. ok is
+// false when it could not be started or what it wrote cannot be read.
+run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "") -> (result: Result, ok: bool) {
+	child := start(command, false, directory) or_return
+	defer close(&child)
+	win.ResumeThread(child.thread)
+
+	if win.WaitForSingleObject(child.process, timeout_ms) != win.WAIT_OBJECT_0 {
+		result.timed_out = true
+		win.TerminateProcess(child.process, 1)
+		win.WaitForSingleObject(child.process, GRACE_MS)
+	}
+	code: win.DWORD
+	win.GetExitCodeProcess(child.process, &code)
+	result.code = int(i32(code))
+	read_err: os.Error
+	result.output, read_err = output(child, allocator)
+	return result, read_err == nil
+}

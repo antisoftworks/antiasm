@@ -11,6 +11,8 @@ import "core:strconv"
 import "core:strings"
 
 import "../debug/pdb"
+import "../process"
+import "../toolchain"
 
 add_pdb_tests :: proc(suite: ^Suite) {
 	add(suite, "pdb.compiled.procedures", test_pdb_procedures)
@@ -38,9 +40,9 @@ compiled_pdb :: proc(t: ^T) -> (pdb_path, output: string, ok: bool) {
 	flags := []string{"-debug", "-o:minimal"}
 	key := fmt.tprintf("%s %s", t.pin.platforms["windows-amd64"].exe_sha256, strings.join(flags, " ", context.temp_allocator))
 	command := []string{compiler, "build", source, flags[0], flags[1], "-vet", "-strict-style", fmt.tprintf("-out:%s", exe)}
-	build_once(t, command, exe, digest(key, {source})) or_return
+	build_once(t, command, exe, toolchain.digest(key, {source})) or_return
 
-	result, started := run_program({exe}, 30_000, context.temp_allocator)
+	result, started := process.run({exe}, 30_000, context.temp_allocator)
 	if !expect(t, started, "could not start %s", exe) { return }
 	if !expect(t, !result.timed_out && result.code == 0, "%s exits with %d\n%s", exe, result.code, result.output) { return }
 	return path_of(folder, "lines.pdb"), result.output, true
@@ -252,18 +254,18 @@ test_pdb_out_of_memory :: proc(t: ^T) {
 	fail(t, "the read needs more than 1000 allocations")
 }
 
-@(private = "file")
+@(private)
 Failing_Allocator :: struct {
 	backing: mem.Allocator,
 	left:    int, // allocations before they fail
 }
 
-@(private = "file")
+@(private)
 failing_allocator :: proc(f: ^Failing_Allocator) -> mem.Allocator {
 	return {procedure = failing_allocator_proc, data = f}
 }
 
-@(private = "file")
+@(private)
 failing_allocator_proc :: proc(
 	data: rawptr,
 	mode: mem.Allocator_Mode,
