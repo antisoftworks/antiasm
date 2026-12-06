@@ -105,13 +105,13 @@ canonical_address :: proc(e: ^syntax.Expr) {
 // Spans of every kind of node, each the exact bytes of its construct.
 @(private = "file")
 test_parse_spans :: proc(t: ^T) {
-	source := "module m\nuse u \"u.aasm\"\n\nL :: layout #size 8 #align 8 {\n\ta: [2]u32 @0,\n}\n\nimport k \"k.dll\" {\n\tF :: fn \"win64\" (x: u32) -> u32\n}\n\nf :: fn(p: ptr) -> (r: u32)\n\t#reads p[0 : 4]\n\t[s: slot u64] {\n.top:\n\tmov r, [p + 4*2]\n\tcall r, k.F(&s)\n\tx64 [in p; out r] {\n\t\tmov r, 0\n\t}\n\tret\n}\n"
+	source := "module m\nuse u \"u.aasm\"\n\nL :: layout #size 8 #align 8 {\n\ta: [2]u32 @0,\n}\n\nimport k \"k.dll\" {\n\tF :: fn \"win64\" (x: u32) -> u32\n}\n\nC :: u32 1\nd :: rodata u8 [1, 2]\n\nf :: fn(p: ptr) -> (r: u32)\n\t#reads p[0 : 4]\n\t#cpu avx2\n\t[s: slot u64] {\n.top:\n\tmov r, [p + 4*2]\n\tcall r, k.F(&s, nil)\n\tx64 [in p; out r] {\n\t\tmov r, 0\n\t}\n\tret\n}\n"
 	file, diagnostics := syntax.parse(source, context.temp_allocator)
 	if !expect(t, len(diagnostics) == 0, "%s", rendered("spans", source, diagnostics)) { return }
 	of :: proc(source: string, span: syntax.Span) -> string { return source[span.start:span.end] }
 	layout := file.decls[0].kind.(syntax.Layout)
 	imp := file.decls[1].kind.(syntax.Import)
-	fn := file.decls[2].kind.(syntax.Function)
+	fn := file.decls[4].kind.(syntax.Function)
 	locals := fn.locals.?
 	body := fn.body.?
 	load := body[1].(syntax.Instruction)
@@ -139,12 +139,16 @@ test_parse_spans :: proc(t: ^T) {
 		{memory.span, "[p + 4*2]"},
 		{memory.address.span, "p + 4*2"},
 		{memory.address.terms[1].factors[1].span, "2"},
-		{call.span, "call r, k.F(&s)"},
+		{call.span, "call r, k.F(&s, nil)"},
 		{call.args[0].(syntax.Address).span, "&s"},
+		{call.args[1].(syntax.Nil).span, "nil"},
+		{fn.attributes[1].span, "#cpu avx2"},
+		{file.decls[2].span, "C :: u32 1"},
+		{file.decls[3].span, "d :: rodata u8 [1, 2]"},
 		{block.header, "x64 [in p; out r] {"},
 		{block.clauses[1].span, "out r"},
 		{block.lines[0].(syntax.Instruction).span, "mov r, 0"},
-		{file.decls[2].span, source[strings.index(source, "f ::"):len(source) - 1]},
+		{file.decls[4].span, source[strings.index(source, "f ::"):len(source) - 1]},
 	}
 	for c in cases {
 		expect(t, of(source, c.span) == c.want, "span %v is %q, expected %q", c.span, of(source, c.span), c.want)
