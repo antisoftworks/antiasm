@@ -94,8 +94,7 @@ canonical_address :: proc(e: ^syntax.Expr) {
 		kept := make([dynamic]syntax.Factor, context.temp_allocator)
 		for &f, j in t.factors {
 			if f.kind == .Group { canonical_address(f.group) }
-			one := strings.trim_left(strings.trim_prefix(strings.trim_prefix(f.text, "0x"), "0b"), "0") == "1"
-			if j > 0 && f.kind == .Int && !f.negative && one { continue }
+			if j > 0 && f.kind == .Int && !f.negative && syntax.is_one(f.text) { continue }
 			append(&kept, f)
 		}
 		t.factors = kept[:]
@@ -176,6 +175,8 @@ test_parse_constructs :: proc(t: ^T) {
 		expect(t, got == c.want, "%s parses to:\n%s\nexpected:\n%s", c.what, got, c.want)
 		expect(t, keeps_tree(c.source), "%s: aasm fmt changes its tree", c.what)
 	}
+	// 0x0b1 is 0xB1, not 1: the factor stays, and aasm fmt writes it 0x0B1.
+	expect(t, keeps_tree("module m\n\nf :: fn(p: ptr, x: u64) {\n\tlea p, [p + x*0x0b1]\n}\n"), "0x0b1 in memory: aasm fmt changes its tree")
 }
 
 // A file with an error in several declarations: one diagnostic each, in

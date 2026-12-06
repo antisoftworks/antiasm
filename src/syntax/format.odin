@@ -597,7 +597,7 @@ canonical_int :: proc(written: string) -> string {
 	return strings.concatenate({"0x", strings.to_upper(written[2:])})
 }
 
-@(private = "file")
+// Whether an integer as written is 1, in any base and with any leading zeros.
 is_one :: proc(written: string) -> bool {
 	digits := written
 	if strings.has_prefix(written, "0x") || strings.has_prefix(written, "0b") { digits = written[2:] }
