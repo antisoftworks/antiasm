@@ -25,12 +25,29 @@ loop :: fn(x: ptr, y: ptr) {
 	ret
 }
 
+// No contract: it writes what hide writes, through hide's local.
+via :: fn(x: ptr) {
+	call hide(x)
+	ret
+}
+
+// A region through a local is left to the interpreter (EFF-3): hide passes.
 keep :: fn(p: ptr, q: ptr)
 	#writes p
 	{
 	call pass(p, q)
 	call pass(q, p)
 	call hide(p)
+	call via(p)
 	call loop(p, q)
+	ret
+}
+
+// Under none it is shown to write, directly and through via.
+sealed :: fn(p: ptr)
+	#writes none
+	{
+	call hide(p)
+	call via(p)
 	ret
 }

@@ -343,7 +343,7 @@ policy :: proc(l: ^Lowerer, ins: syntax.Instruction) -> Policy {
 		}
 	}
 	no_suffix(l, ins.suffixes)
-	report(l, .E0506, ins.mnemonic.span, {{"op", ins.mnemonic.text}})
+	report(l, .E0506, ins.mnemonic.span, {{"op", ins.mnemonic.text}}, note = {ins.mnemonic.span, ".wrap keeps the result mod 2^N; .trap traps when it does not fit"})
 	return .None
 }
 

@@ -1,12 +1,24 @@
-writes.aasm:31:2: error E0709: keep writes q, outside its #writes
-31 |     call pass(p, q)
+writes.aasm:38:2: error E0709: keep writes q, outside its #writes
+38 |     call pass(p, q)
    |     ^^^^^^^^^^^^^^^
-note: writes.aasm:29:2: #writes is here
-writes.aasm:33:2: error E0709: keep writes any, outside its #writes
-33 |     call hide(p)
+note: writes.aasm:36:2: #writes is here
+writes.aasm:42:2: error E0709: keep writes q, outside its #writes
+42 |     call loop(p, q)
+   |     ^^^^^^^^^^^^^^^
+note: writes.aasm:36:2: #writes is here
+writes.aasm:50:2: error E0709: sealed writes memory hide reaches through a local, outside its #writes
+50 |     call hide(p)
    |     ^^^^^^^^^^^^
-note: writes.aasm:29:2: #writes is here
-writes.aasm:34:2: error E0709: keep writes q, outside its #writes
-34 |     call loop(p, q)
-   |     ^^^^^^^^^^^^^^^
-note: writes.aasm:29:2: #writes is here
+note: writes.aasm:48:2: #writes is here
+writes.aasm:50:2: error E0709: sealed writes p, outside its #writes
+50 |     call hide(p)
+   |     ^^^^^^^^^^^^
+note: writes.aasm:48:2: #writes is here
+writes.aasm:51:2: error E0709: sealed writes memory via reaches through a local, outside its #writes
+51 |     call via(p)
+   |     ^^^^^^^^^^^
+note: writes.aasm:48:2: #writes is here
+writes.aasm:51:2: error E0709: sealed writes p, outside its #writes
+51 |     call via(p)
+   |     ^^^^^^^^^^^
+note: writes.aasm:48:2: #writes is here

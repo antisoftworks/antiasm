@@ -6,6 +6,7 @@
 // of a body runs from its entry to its first ret.
 package ir
 
+import "core:fmt"
 import "core:slice"
 
 import "../syntax"
@@ -67,12 +68,15 @@ Direction :: enum u8 {
 }
 
 // What a caller sees of a function's reads or writes: anything, or the
-// memory reached through some of its parameters. A function lower rejected
-// with no contract is not known, and calls to it are not checked.
+// memory reached through some of its parameters and, when local, through a
+// local register of its own or of a function it calls, which no caller can
+// name. A function lower rejected with no contract is not known, and calls to
+// it are not checked.
 @(private = "file")
 Reach :: struct {
 	known:  bool,
 	any:    bool,
+	local:  bool,
 	params: []bool,
 }
 
@@ -109,8 +113,9 @@ effects :: proc(m: Module, direction: Direction) -> []Reach {
 }
 
 // Adds to r what a call with args reaches of callee, in the caller's terms:
-// through a parameter of the caller, or anything when the callee reaches
-// anything or reaches through a register the caller's callers cannot name.
+// anything when the callee reaches anything, through a parameter of the
+// caller, or local when the callee reaches through a register the caller's
+// callers cannot name (a local of the callee's, or one of the caller's).
 @(private = "file")
 take :: proc(r: ^Reach, f: Function, callee: Reach, args: []Operand) -> (changed: bool) {
 	if r.any { return }
@@ -118,16 +123,19 @@ take :: proc(r: ^Reach, f: Function, callee: Reach, args: []Operand) -> (changed
 		r.any = true
 		return true
 	}
+	local := callee.local
 	for through, k in callee.params {
 		reg, is_reg := args[k].value.(Reg)
 		if !through || !is_reg { continue }
 		if int(reg) >= f.params {
-			r.any = true
-			return true
+			local = true
+			continue
 		}
 		changed ||= !r.params[reg]
 		r.params[reg] = true
 	}
+	changed ||= local && !r.local
+	r.local ||= local
 	return
 }
 
@@ -150,6 +158,9 @@ contract :: proc(diagnostics: ^[dynamic]syntax.Diagnostic, m: Module, f: Functio
 		if callee.any {
 			outside(diagnostics, f, e, code, attribute, ins, "any")
 			continue
+		}
+		if callee.local && len(e.regions) == 0 {
+			outside(diagnostics, f, e, code, attribute, ins, fmt.aprintf("memory %s reaches through a local", m.functions[ins.callee].name))
 		}
 		for through, k in callee.params {
 			reg, is_reg := ins.sources[k].value.(Reg)

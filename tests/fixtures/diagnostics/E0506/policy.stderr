@@ -1,6 +1,8 @@
 policy.aasm:5:2: error E0506: add needs .wrap or .trap
 5 |     add r, 1
   |     ^^^
+note: policy.aasm:5:2: .wrap keeps the result mod 2^N; .trap traps when it does not fit
 policy.aasm:6:2: error E0506: sub needs .wrap or .trap
 6 |     sub r, a
   |     ^^^
+note: policy.aasm:6:2: .wrap keeps the result mod 2^N; .trap traps when it does not fit
