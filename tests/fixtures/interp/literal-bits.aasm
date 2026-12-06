@@ -1,0 +1,16 @@
+module literal_bits
+
+MINUS_ONE :: i32 0xFFFFFFFF
+LOW :: i8 -128
+STEP :: u64 -(3 - 5)*7
+
+literals :: fn() -> (a: i32, b: i8, c: u64, d: i16, e: u16, f: i16) {
+	mov a, MINUS_ONE
+	mov b, LOW
+	mov c, STEP
+	mov d, -1
+	mov e, 0b1010
+	mov f, -1
+	add.wrap f, 0x8000
+	ret
+}
