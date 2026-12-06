@@ -1,0 +1,53 @@
+module native
+
+bytes :: fn(a: u8, b: u8, c: u8, d: u8) -> (r: u8) [t: u8] {
+	mov t, c
+	add.wrap t, 200
+	mov r, a
+	add.wrap r, b
+	sub.wrap r, t
+	add.wrap r, d
+	ret
+}
+
+words :: fn(a: u16, b: u16, c: u16, d: u16) -> (r: u16) [s: u16, t: u16] {
+	mov s, a
+	sub.wrap s, b
+	mov t, c
+	add.wrap t, 0xFFF0
+	mov r, s
+	add.wrap r, t
+	sub.wrap r, d
+	ret
+}
+
+signed :: fn(a: i32, b: i32, c: i32, d: i32) -> (r: i32) {
+	mov r, a
+	sub.wrap r, b
+	add.wrap r, c
+	sub.wrap r, d
+	add.wrap r, -5
+	ret
+}
+
+big :: fn(a: u64, b: u64, c: u64, d: u64) -> (r: u64) [s: u64, t: u64, u: u64, v: u64, w: u64, x: u64] {
+	mov s, a
+	mov t, b
+	mov u, c
+	mov v, d
+	mov w, 0x123456789ABCDEF
+	mov x, 0xFFFFFFFF80000000
+	mov r, s
+	add.wrap r, t
+	sub.wrap r, u
+	add.wrap r, v
+	sub.wrap r, w
+	add.wrap r, x
+	sub.wrap r, 0x123456789ABCDEF
+	ret
+}
+
+pointer :: fn(p: ptr, q: ptr) -> (r: ptr) {
+	mov r, q
+	ret
+}

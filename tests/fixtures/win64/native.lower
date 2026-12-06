@@ -1,0 +1,60 @@
+fn bytes frame=0 saved=
+  a=rcx b=rdx c=r8 d=r9 r=rax t=r10
+  mov r10b, r8b
+  add r10b, 200
+  mov al, cl
+  add al, dl
+  sub al, r10b
+  add al, r9b
+  ret
+fn words frame=0 saved=rbx
+  a=rcx b=rdx c=r8 d=r9 r=rax s=r10 t=rbx
+  push rbx
+  mov r10w, cx
+  sub r10w, dx
+  mov bx, r8w
+  add bx, 65520
+  mov ax, r10w
+  add ax, bx
+  sub ax, r9w
+  pop rbx
+  ret
+fn signed frame=0 saved=
+  a=rcx b=rdx c=r8 d=r9 r=rax
+  mov eax, ecx
+  sub eax, edx
+  add eax, r8d
+  sub eax, r9d
+  add eax, 4294967291
+  ret
+fn big frame=0 saved=rbx,rsi,rdi,r12,r13
+  a=rcx b=rdx c=r8 d=r9 r=rax s=r10 t=rbx u=rsi v=rdi w=r12 x=r13
+  push rbx
+  push rsi
+  push rdi
+  push r12
+  push r13
+  mov r10, rcx
+  mov rbx, rdx
+  mov rsi, r8
+  mov rdi, r9
+  mov r12, 81985529216486895
+  mov r13, -2147483648
+  mov rax, r10
+  add rax, rbx
+  sub rax, rsi
+  add rax, rdi
+  sub rax, r12
+  add rax, r13
+  mov r11, 81985529216486895
+  sub rax, r11
+  pop r13
+  pop r12
+  pop rdi
+  pop rsi
+  pop rbx
+  ret
+fn pointer frame=0 saved=
+  p=rcx q=rdx r=rax
+  mov rax, rdx
+  ret

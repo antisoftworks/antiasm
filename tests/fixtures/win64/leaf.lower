@@ -1,0 +1,54 @@
+fn answer frame=0 saved=
+  code=rax
+  mov eax, 42
+  ret
+fn four frame=0 saved=
+  a=rcx b=rdx c=r8 d=r9 r=rax
+  mov rax, rcx
+  add rax, rdx
+  sub rax, r8
+  add rax, r9
+  ret
+fn widths frame=0 saved=rbx,rsi,rdi
+  a=rcx b=rdx c=r8 d=r9 r=rax x=r10 y=rbx z=rsi w=rdi
+  push rbx
+  push rsi
+  push rdi
+  mov r10b, cl
+  add r10b, 200
+  trap.cf
+  mov ax, dx
+  sub ax, 65535
+  mov ebx, r8d
+  add ebx, 4294967295
+  trap.of
+  mov rsi, r9
+  mov rdi, 4886718345
+  add rdi, 2147483647
+  mov r11, 2147483648
+  sub rdi, r11
+  trap.of
+  add rdi, -2147483648
+  pop rdi
+  pop rsi
+  pop rbx
+  ret
+fn crowded frame=0 saved=rbx,rsi
+  r=rax a=rcx b=rdx c=r8 d=r9 e=r10 f=rbx g=rsi
+  push rbx
+  push rsi
+  mov rcx, 1
+  mov rdx, 2
+  mov r8, 3
+  mov r9, 4
+  mov r10, 5
+  mov rbx, 6
+  mov rsi, 7
+  mov rax, rcx
+  add rax, rsi
+  pop rsi
+  pop rbx
+  ret
+fn nothing frame=0 saved=
+  p=rcx
+  ret

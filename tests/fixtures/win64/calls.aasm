@@ -1,0 +1,23 @@
+module calls
+
+outside :: fn(a: u64, b: i32, c: u8, d: ptr) -> (r: u64)
+	---
+
+sum :: fn(a: u64, b: i32) -> (r: u64) [t: u64] {
+	call t, outside(a, b, 7, nil)
+	mov r, t
+	call t, outside(0xFFFFFFFFFFFFFFFF, -1, 255, nil)
+	add.wrap r, t
+	ret
+}
+
+again :: fn(x: u16) -> (y: u16) [z: u16] {
+	call z, again(x)
+	mov y, z
+	ret
+}
+
+bare :: fn() {
+	call bare()
+	ret
+}

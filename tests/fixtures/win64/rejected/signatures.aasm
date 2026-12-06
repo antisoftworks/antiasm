@@ -1,0 +1,23 @@
+module signatures
+
+scale :: fn(x: f64, n: u32) -> (y: f32)
+	---
+
+five :: fn(a: u8, b: u8, c: u8, d: u8, e: u8) {
+	ret
+}
+
+user :: fn() {
+	call five(1, 2, 3, 4, 5)
+	ret
+}
+
+split :: fn(x: u64) -> (lo: u32, hi: u32) {
+	mov lo, 1
+	mov hi, 2
+	ret
+}
+
+wide :: fn() [v: v128] {
+	ret
+}

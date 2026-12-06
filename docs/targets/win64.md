@@ -26,6 +26,20 @@ What the probes can and cannot show: both sides are Odin, built by one compiler,
 - `"c"` on Win64 has four positional slots: RCX, RDX, R8, R9 for integers and pointers, XMM0-3 for floats. Each position uses exactly one slot, whatever kind the other positions are. From the fifth position on, arguments go on the stack after 32 bytes of shadow space. Aggregates of 1, 2, 4 or 8 bytes are passed by value in their slot. Every other size, and every vector, is passed by reference to a copy the caller makes. Aggregate results of 1, 2, 4 or 8 bytes come back in RAX, even when they hold floats (`{f32,f32}` and `{f64}` were seen in RAX in the generated code). Larger ones are written through a hidden pointer that the caller passes in RCX, which pushes every argument one slot to the right, and RAX returns that pointer. Only scalar floats and 128-bit vectors come back in XMM0.
 - `"vectorcall"` keeps the same positional integer slots, but floats, vectors and HVAs may use XMM0-5 or YMM0-5. Vectors past the sixth go by reference. HVA and HFA results come back in XMM0-3. The symbol is decorated as `name@@N`, where N is the bytes of the parameters, so a foreign declaration from AntiASM must link to the decorated name.
 
+## Lowering
+
+src/target/x64/win64 lowers the IR's first slice (D19) to x64 instructions. It is the same for `"c"`, `"win64"` and `"vectorcall"`, because the slice only has integers and `ptr`, and all three conventions pass those the same way.
+
+- Parameters 1 to 4 arrive in RCX, RDX, R8 and R9, at their own width. The result goes back in RAX, also at its own width. Win64 leaves the bits above that width undefined, so the code never reads them. `win64.native` checks this by calling each lowered leaf function from Odin with noise above every argument's width and comparing the result with the interpreter.
+- Allocation is simple, because the slice has no branches: each virtual register keeps one x64 register for the whole function.
+  - A function that calls nothing keeps its parameters where they arrive and builds its result in RAX. Its other registers use R10 first, then the nonvolatile registers.
+  - A function that calls keeps every value in the nonvolatile registers: RBX, RSI, RDI, R12 to R15, then RBP.
+  - R11 is never allocated. It holds a 64-bit immediate that `add` or `sub` cannot take as a sign-extended imm32.
+- The prologue pushes the nonvolatile registers the function uses. A function that calls then subtracts 32 or 40 from RSP, whichever leaves RSP a multiple of 16 with the 32-byte shadow space below the return address. Each `ret` undoes this in reverse order: `add rsp`, the pops, `ret`. These are the shapes Windows unwind data describes. `win64.stack` follows RSP through every lowered function from its instructions alone.
+- A call moves its arguments into RCX to R9 at the callee's parameter widths. After the call, the result is copied from RAX into the destination register.
+- Two operations stay symbolic for the assembly of AA-2.7a. `Call` names its callee by index, because the encoder does not have `call rel32` yet. `Trap` comes after an `add.trap` or `sub.trap` and names the flag it reads: OF for a signed type, CF for an unsigned type or `ptr`. AA-2.7a decides how `overflow` shows natively (semantics.md ERR-4).
+- Not lowered yet, each one E0905 when lowered (D20): a register of a float or vector type, a fifth parameter (Win64 passes it on the stack), a second result (Win64 returns one, in RAX), and a function needing more registers than are free (spilling). The cases are in tests/fixtures/win64/rejected (`win64.rejects`).
+
 ## Found by the probes (Odin-specific)
 
 1. **256-bit vectors need AVX in the build.** With the default micro-architecture, Odin passes a `#simd[8]f32` vectorcall parameter as two XMM registers, using two positions. With `-microarch:x86-64-v3` it uses one YMM register, which is what Microsoft documents (seen in the generated code, not yet run against non-Odin code). Odin to Odin, both work. To interoperate with MSVC or clang, or with AntiASM's own emitted code, a 256-bit vectorcall interface must be built with AVX enabled.

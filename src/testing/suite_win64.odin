@@ -1,0 +1,243 @@
+// Tests of the Win64 lowering (src/target/x64/win64): each case of
+// tests/fixtures/win64 against its dump, every instruction it gives encoded,
+// the stack at every call and return worked out again from the instructions
+// alone, the leaf functions run natively against the interpreter, and the
+// signatures and allocations the slice cannot lower, each with its
+// diagnostic.
+package testing
+
+import "core:fmt"
+import "core:strings"
+
+import "../ir"
+import "../ir/interp"
+import "../syntax"
+import "../target/x64"
+import "../target/x64/win64"
+
+add_win64_tests :: proc(suite: ^Suite) {
+	add(suite, "win64.lower", test_win64_lower)
+	add(suite, "win64.stack", test_win64_stack)
+	add(suite, "win64.native", test_win64_native)
+	add(suite, "win64.rejects", test_win64_rejects)
+}
+
+// The cases that lower, each with its NAME.lower.
+@(private = "file")
+LOWERED := [?]string{"leaf", "calls", "native"}
+
+// A case of tests/fixtures/win64, checked and lowered.
+@(private = "file")
+lowered :: proc(t: ^T, name: string) -> (module: ir.Module, functions: []win64.Function, ok: bool) {
+	file := strings.concatenate({name, ".aasm"}, context.temp_allocator)
+	source := read_file(t, "tests", "fixtures", "win64", file) or_return
+	diagnostics: []syntax.Diagnostic
+	module, diagnostics = ir.check(source, context.temp_allocator)
+	if !expect(t, len(diagnostics) == 0, "%s does not check:\n%s", file, rendered(file, source, diagnostics)) { return }
+	functions, diagnostics = win64.lower(module, context.temp_allocator)
+	if !expect(t, len(diagnostics) == 0, "%s does not lower:\n%s", file, rendered(file, source, diagnostics)) { return }
+	return module, functions, true
+}
+
+// Each case lowers to its NAME.lower, and every x64 instruction in it is one
+// the encoder takes.
+@(private = "file")
+test_win64_lower :: proc(t: ^T) {
+	for name in LOWERED {
+		module, functions := lowered(t, name) or_continue
+		want := read_file(t, "tests", "fixtures", "win64", strings.concatenate({name, ".lower"}, context.temp_allocator)) or_continue
+		got := dump_lowered(module, functions)
+		expect(t, got == want, "%s.aasm lowers to:\n%s\nexpected (%s.lower):\n%s", name, got, name, want)
+		for f in functions {
+			for ins in f.code {
+				n := ins.op.(win64.Native) or_continue
+				_, _, err := x64.encode(n.mnemonic, ..n.operands[:n.count])
+				expect(t, err == .None, "%s: %s does not encode: %v", module.functions[f.index].name, native_text(n), err)
+			}
+		}
+	}
+}
+
+// The stack of every lowered function, followed from its instructions alone:
+// RSP is 8 below a multiple of 16 on entry, a multiple of 16 at every call
+// with 32 bytes taken below what the prologue pushed, and back where it was
+// at every ret. Only push, pop and RSP's own sub and add move it, and every
+// nonvolatile register the code names is one the prologue pushes.
+@(private = "file")
+test_win64_stack :: proc(t: ^T) {
+	calls := 0
+	for name in LOWERED {
+		module, functions := lowered(t, name) or_continue
+		for f in functions {
+			fn := module.functions[f.index].name
+			depth, pushed, taken := 8, 0, 0
+			pushes: bit_set[x64.Register]
+			for ins in f.code {
+				switch op in ins.op {
+				case win64.Call:
+					expect(t, depth % 16 == 0, "%s: RSP is %d below a multiple of 16 at a call", fn, depth % 16)
+					expect(t, taken >= win64.SHADOW, "%s: %d bytes below the saved registers at a call, not 32", fn, taken)
+					calls += 1
+				case win64.Trap:
+				case win64.Native:
+					switch op.mnemonic {
+					case .PUSH:
+						depth += 8
+						pushed += 1
+						pushes += {op.operands[0].(x64.Register)}
+					case .POP:
+						depth -= 8
+					case .SUB, .ADD:
+						if op.operands[0] != x64.Operand(x64.Register.RSP) { break }
+						amount := int(op.operands[1].(x64.Immediate))
+						if op.mnemonic == .SUB { amount = -amount }
+						depth -= amount
+						taken -= amount
+					case .RET:
+						expect(t, depth == 8, "%s: ret with RSP %d away from where it came in", fn, depth - 8)
+					case .MOV, .CALL:
+					}
+					native := op
+					for operand in native.operands[:native.count] {
+						r := operand.(x64.Register) or_continue
+						expect(t, r != .RSP || op.mnemonic == .SUB || op.mnemonic == .ADD, "%s: %s moves RSP", fn, native_text(op))
+						expect(t, !nonvolatile(r) || x64.Register(x64.register_number(r)) in pushes, "%s: %s names %v, which it did not save", fn, native_text(op), r)
+					}
+				}
+			}
+			expect(t, pushed == len(f.saved), "%s: %d pushes for %d saved registers", fn, pushed, len(f.saved))
+		}
+	}
+	expect(t, calls >= 4, "only %d calls in the cases", calls)
+}
+
+// Whether r, at any width, is one of the registers a callee must keep.
+@(private = "file")
+nonvolatile :: proc(r: x64.Register) -> bool {
+	for n in win64.NONVOLATILE {
+		if x64.register_number(r) == x64.register_number(n) && !x64.is_high_byte(r) { return true }
+	}
+	return false
+}
+
+// Every function of the native case, encoded and called from Odin through
+// the C convention with its four arguments in RCX, RDX, R8 and R9, gives in
+// RAX what the interpreter gives. The arguments carry noise above their
+// width, which Win64 leaves undefined and the function must not read.
+@(private = "file")
+test_win64_native :: proc(t: ^T) {
+	module, functions, ok := lowered(t, "native")
+	if !ok { return }
+	ARGS :: [?][4]u64 {
+		{0, 0, 0, 0},
+		{1, 2, 3, 4},
+		{0xFFFFFFFFFFFFFFFF, 0x8000000000000000, 0x7FFFFFFFFFFFFFFF, 1},
+		{0xA5A5A5A5_12345678, 0x5A5A5A5A_87654321, 0xDEADBEEF_0000FFFF, 0x01234567_89ABCDEF},
+	}
+	ran := 0
+	for f in functions {
+		target := module.functions[f.index]
+		code := make([dynamic]byte, context.temp_allocator)
+		for ins in f.code {
+			n := ins.op.(win64.Native)
+			encoded, _, _ := x64.encode(n.mnemonic, ..n.operands[:n.count])
+			append(&code, ..encoded.bytes[:encoded.length])
+		}
+		for args in ARGS {
+			masked := make([]u64, target.params, context.temp_allocator)
+			for p in 0 ..< target.params {
+				masked[p] = args[p] & mask(win64.width(target.registers[p].type))
+			}
+			outcome := interp.run(module, f.index, masked, allocator = context.temp_allocator)
+			want := outcome.(interp.Results).values[0]
+			got, called := call_with_four(code[:], args)
+			if !called {
+				skip(t, "this system cannot run x64 code natively")
+				return
+			}
+			got &= mask(win64.width(target.registers[target.params].type))
+			expect(t, got == want, "%s%v gives 0x%X natively, 0x%X in the interpreter", target.name, args, got, want)
+			ran += 1
+		}
+	}
+	expect(t, ran >= 20, "only %d native runs", ran)
+}
+
+@(private = "file")
+mask :: proc(bits: int) -> u64 {
+	return ~u64(0) >> uint(64 - bits)
+}
+
+// Each case of tests/fixtures/win64/rejected checks with no diagnostic and
+// gives in lowering exactly its NAME.stderr.
+@(private = "file")
+test_win64_rejects :: proc(t: ^T) {
+	CASES :: [?]string{"signatures", "spills"}
+	for name in CASES {
+		file := strings.concatenate({name, ".aasm"}, context.temp_allocator)
+		source := read_file(t, "tests", "fixtures", "win64", "rejected", file) or_continue
+		want := read_file(t, "tests", "fixtures", "win64", "rejected", strings.concatenate({name, ".stderr"}, context.temp_allocator)) or_continue
+		module, checked := ir.check(source, context.temp_allocator)
+		if !expect(t, len(checked) == 0, "%s does not check:\n%s", file, rendered(file, source, checked)) { continue }
+		functions, diagnostics := win64.lower(module, context.temp_allocator)
+		got := rendered(file, source, diagnostics)
+		expect(t, functions == nil && got == want, "%s gives:\n%s\nexpected (%s.stderr):\n%s", file, got, name, want)
+	}
+}
+
+// The lowered functions as text: each function's saved registers, frame and
+// homes, then its instructions in Intel order.
+@(private = "file")
+dump_lowered :: proc(m: ir.Module, functions: []win64.Function) -> string {
+	out := strings.builder_make(context.temp_allocator)
+	for f in functions {
+		source := m.functions[f.index]
+		fmt.sbprintf(&out, "fn %s frame=%d saved=", source.name, f.frame)
+		for r, i in f.saved {
+			fmt.sbprintf(&out, "%s%s", "," if i > 0 else "", register_text(r))
+		}
+		strings.write_string(&out, "\n")
+		if len(source.registers) > 0 {
+			strings.write_string(&out, " ")
+			for r, i in source.registers {
+				fmt.sbprintf(&out, " %s=%s", r.name, register_text(f.homes[i]))
+			}
+			strings.write_string(&out, "\n")
+		}
+		for ins in f.code {
+			switch op in ins.op {
+			case win64.Native:
+				fmt.sbprintf(&out, "  %s\n", native_text(op))
+			case win64.Call:
+				fmt.sbprintf(&out, "  call %s\n", m.functions[op.callee].name)
+			case win64.Trap:
+				fmt.sbprintf(&out, "  trap.%s\n", strings.to_lower(fmt.tprint(op.flag), context.temp_allocator))
+			}
+		}
+	}
+	return strings.to_string(out)
+}
+
+@(private = "file")
+native_text :: proc(n: win64.Native) -> string {
+	out := strings.builder_make(context.temp_allocator)
+	strings.write_string(&out, strings.to_lower(fmt.tprint(n.mnemonic), context.temp_allocator))
+	n := n
+	for operand, i in n.operands[:n.count] {
+		strings.write_string(&out, " " if i == 0 else ", ")
+		switch o in operand {
+		case x64.Register:
+			strings.write_string(&out, register_text(o))
+		case x64.Immediate:
+			fmt.sbprintf(&out, "%d", i64(o))
+		case x64.Rip_Relative:
+			fmt.sbprintf(&out, "[rip + %d]", o.disp)
+		}
+	}
+	return strings.to_string(out)
+}
+
+@(private = "file")
+register_text :: proc(r: x64.Register) -> string {
+	return strings.to_lower(fmt.tprint(r), context.temp_allocator)
+}
