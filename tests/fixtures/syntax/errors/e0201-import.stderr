@@ -1,0 +1,4 @@
+e0201-import.aasm:4:42: error E0201: expected the end of the line, found junk
+4 |     WriteFile :: fn "win64" (h: ptr) -> u32 junk
+  |                                             ^^^^
+note: e0201-import.aasm:3:8: rest of k32 not checked

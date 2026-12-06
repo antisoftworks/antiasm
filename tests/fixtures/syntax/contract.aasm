@@ -1,0 +1,24 @@
+module kernels
+
+dot_f32 :: fn(a: ptr, b: ptr, n: u64) -> (d: f32)
+	#export
+	#reads a[0 : n*4], b[0 : n*4]
+	#writes none
+	#align a 32, b 32
+	#cpu avx2, fma
+	#fp reassociate
+	#clobber win64.volatile
+	---
+
+fill :: fn(p: ptr, n: u64, v: u8) ---
+
+table :: rodata u8 [1, 2, 4, 8]
+
+first_scaled :: fn(src: ptr) -> (r: u64)
+	#reads src, table
+	#writes none
+	[x: u8] {
+	mov x, [src]
+	movzx.u8 r, [table + 2]
+	ret
+}

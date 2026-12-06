@@ -1,0 +1,15 @@
+module m
+
+f :: fn()
+	#cpu avx2
+	#cpu avx2
+	---
+
+g :: fn() #cpu avx2 #cpu fma ---
+
+h :: fn() #cpu avx2 #cpu avx2 ---
+
+k :: fn()
+	#writes none
+	#writes none // twice
+	---

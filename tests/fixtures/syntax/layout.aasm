@@ -1,0 +1,19 @@
+module layouts
+
+Buf :: layout #size 32 #align 8 {
+	data: ptr @0,
+	len: u64 @8,
+	cap: u64 @16,
+	flags: u32 @24,
+}
+
+Pair :: layout #size 72 #align 8 {
+	name: [8]u8 @0,
+	first: Buf @8,
+	second: Buf @40,
+}
+
+buf_len :: fn(b: ptr) -> (n: u64) {
+	mov n, [b + Buf.len]
+	ret
+}

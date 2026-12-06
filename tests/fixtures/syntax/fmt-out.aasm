@@ -1,0 +1,19 @@
+module fmt_demo
+
+Buf :: layout #size 16 #align 8 {
+	data: ptr @0,
+	len: u64 @8,
+}
+
+MASK :: u32 0xFFFF
+
+f :: fn(b: ptr, i: u64) -> (n: u64)
+	#reads b[0 : 16]
+	#cpu popcnt
+	[q: ptr] {
+	mov n, [b + Buf.len]
+	lea q, [b + i - 8] // the byte before
+
+.done:
+	ret
+}

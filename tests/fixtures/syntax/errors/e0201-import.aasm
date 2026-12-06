@@ -1,0 +1,5 @@
+module m
+
+import k32 "kernel32.dll" {
+	WriteFile :: fn "win64" (h: ptr) -> u32 junk
+}

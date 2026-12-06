@@ -1,0 +1,4 @@
+e0212.aasm:5:3: error E0212: call is not allowed in an L0 block in v0
+5 |         call g()
+  |         ^^^^
+note: e0212.aasm:3:1: rest of f not checked

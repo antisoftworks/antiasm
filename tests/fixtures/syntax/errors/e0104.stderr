@@ -1,0 +1,3 @@
+e0104.aasm:2:1: error E0104: NUL byte in file
+2 | �
+  | ^

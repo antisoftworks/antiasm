@@ -2,3 +2,4 @@
 *.exe binary
 *.obj binary
 *.bin binary
+tests/fixtures/syntax/errors/** -text

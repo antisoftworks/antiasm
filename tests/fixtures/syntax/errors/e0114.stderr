@@ -1,0 +1,12 @@
+e0114.aasm:4:3: error E0114: space after # in an attribute
+4 |     # entry
+  |      ^
+fix: delete 4:3-4:4
+4 |     # entry
+  |      -
+e0114.aasm:6:2: error E0114: space after . in a label
+6 | . loop:
+  |  ^
+fix: delete 6:2-6:3
+6 | . loop:
+  |  -

@@ -1,0 +1,6 @@
+e0102.aasm:1:1: error E0102: file starts with a byte-order mark
+1 | �module m
+  | ^
+fix: delete 1:1-1:4
+1 | �module m
+  | -

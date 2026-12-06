@@ -1,0 +1,12 @@
+module consts
+
+Pair :: layout #size 16 #align 8 {
+	a: u64 @0,
+	b: u64 @8,
+}
+
+STD_OUTPUT_HANDLE :: u32 0xFFFFFFF5
+PAGE :: u64 4096
+TWO_PAGES :: u64 PAGE*2
+PAIR_B :: u64 Pair.b
+PAIR_BYTES :: u64 size_of(Pair)

@@ -1,0 +1,6 @@
+e0103.aasm:1:9: error E0103: file has 2 carriage returns; lines end in LF
+1 | module m�
+  |         ^
+fix: 2 edits
+  delete 1:9-1:10
+  delete 2:10-2:11

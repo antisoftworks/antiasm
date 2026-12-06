@@ -1,0 +1,12 @@
+e0107.aasm:2:9: error E0107: decimal literal 010 has a leading zero
+2 | X :: u8 010
+  |         ^^^
+note: e0107.aasm:2:9: as decimal, write 10; as octal, write 0b1000
+e0107.aasm:3:9: error E0107: decimal literal 019 has a leading zero
+3 | Y :: u8 019
+  |         ^^^
+note: e0107.aasm:3:9: as decimal, write 19
+e0107.aasm:4:9: error E0107: decimal literal 00 has a leading zero
+4 | Z :: u8 00
+  |         ^^
+note: e0107.aasm:4:9: as decimal, write 0; as octal, write 0b0

@@ -1,0 +1,81 @@
+module ops
+
+hash :: fn(p: ptr, n: u64) -> (h: u32) [i: u64, k: u32] {
+	mov h, 2166136261
+	mov i, 0
+	jz n, .done
+.loop:
+	movzx.u8 k, [p + i]
+	xor h, k
+	mul.wrap h, 16777619
+	rol h, 5
+	add.wrap i, 1
+	jne i, n, .loop
+.done:
+	jnz h, .ok
+	trap
+.ok:
+	ret
+}
+
+// Every L1 operation of v0 once, except call (fn-add, import).
+every_op :: fn(a: i64, b: i64, p: ptr) -> (r: i64) [u: u64, w: u32, c: u8, q: ptr] {
+	mov r, a
+	add.wrap r, b
+	add.trap r, 1
+	sub.wrap r, b
+	sub.trap r, 1
+	mul.wrap r, 3
+	mul.trap r, b
+	div r, 7
+	rem r, 5
+	neg.wrap r
+	neg.trap r
+	and r, 0xFF
+	or r, b
+	xor r, a
+	not r
+	shl r, 2
+	sar r, 1
+	bitcast u, r
+	shr u, 3
+	rol u, 7
+	ror u, 7
+	trunc w, u
+	movzx u, w
+	movsx r, w
+	trunc c, w
+	mov [p], c
+	movsx.i8 r, [p]
+	lea q, [p + 8]
+	mov.u32 [q], 0
+	sete c, a, b
+	jne a, b, .ne
+	jmp .after
+.ne:
+	jl a, b, .after
+	jle a, b, .after
+	jg a, b, .after
+	jge a, b, .after
+	jb u, 10, .after
+	jbe u, 10, .after
+	ja u, 10, .after
+	jae u, 10, .after
+	je a, b, .after
+	jz c, .after
+	jnz c, .after
+	trap
+.after:
+	ret
+}
+
+clamp :: fn(x: i64, lo: i64, hi: i64) -> (r: i64) {
+	mov r, x
+	jge r, lo, .not_low
+	mov r, lo
+.not_low:
+	jle r, hi, .end
+	mov r, hi
+.end:
+	ret
+}

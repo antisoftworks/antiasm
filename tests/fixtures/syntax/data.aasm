@@ -1,0 +1,8 @@
+module datas
+
+hello :: rodata "hello\n"
+path :: rodata "C:/temp/x.txt\0"
+primes :: rodata u32 [2, 3, 5, 7, 11]
+ratio :: rodata f64 0.25
+counter :: data u64 0
+scratch :: data #align 64 zero 4096

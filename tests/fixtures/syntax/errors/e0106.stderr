@@ -1,0 +1,15 @@
+e0106.aasm:2:9: error E0106: character '$' is not part of the language
+2 | X :: u8 $ �
+  |         ^
+e0106.aasm:2:11: error E0106: character U+0007 is not part of the language
+2 | X :: u8 $ �
+  |           ^
+e0106.aasm:3:11: error E0106: character '#' is not part of the language
+3 | f :: fn() # 1 ---
+  |           ^
+e0106.aasm:4:1: error E0106: character '.' is not part of the language
+4 | . 1
+  | ^
+e0106.aasm:5:1: error E0106: character '/' is not part of the language
+5 | /x
+  | ^

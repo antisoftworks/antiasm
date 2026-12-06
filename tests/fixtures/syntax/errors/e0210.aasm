@@ -1,0 +1,9 @@
+module fn
+
+rax :: u8 1
+
+f :: fn(r8d: u8) ---
+
+g :: fn(xmm31: u8) ---
+
+h :: fn(k7: u8) ---

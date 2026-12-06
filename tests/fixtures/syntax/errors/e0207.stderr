@@ -1,0 +1,11 @@
+e0207.aasm:3:11: error E0207: unknown attribute #cpus
+3 | f :: fn() #cpus avx2 ---
+  |           ^^^^^
+maybe: replace 3:11-3:16 with "#cpu"
+3 | f :: fn() #cpu avx2 ---
+  |           ++++
+note: e0207.aasm:3:1: rest of f not checked
+e0207.aasm:5:11: error E0207: unknown attribute #zzz
+5 | g :: fn() #zzz ---
+  |           ^^^^
+note: e0207.aasm:5:1: rest of g not checked
