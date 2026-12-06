@@ -1,0 +1,26 @@
+recovery.aasm:6:9: error E0201: expected a value, found +
+6 |     mov r, +
+  |            ^
+note: recovery.aasm:5:1: rest of bad_one not checked
+recovery.aasm:16:5: error E0204: { is not closed
+16 |     ret
+   |        ^
+note: recovery.aasm:15:18: opened here
+note: recovery.aasm:15:1: rest of open_one not checked
+recovery.aasm:21:2: error E0206: attribute #cpu is written twice
+21 |     #cpu fma
+   |     ^^^^^^^^
+note: recovery.aasm:19:1: rest of dup not checked
+recovery.aasm:25:12: error E0204: { is not closed
+25 |     x: u64 @0,
+   |               ^
+note: recovery.aasm:24:40: opened here
+note: recovery.aasm:24:1: rest of open_layout not checked
+recovery.aasm:30:1: error E0210: u8 is a reserved word and cannot be a name
+30 | u8 :: u32 3
+   | ^^
+note: recovery.aasm:30:1: rest of u8 not checked
+recovery.aasm:37:9: error E0201: expected a value, found the end of the line
+37 | D :: u32
+   |         ^
+note: recovery.aasm:37:1: rest of D not checked

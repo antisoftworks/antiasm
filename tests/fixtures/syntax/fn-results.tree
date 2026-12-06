@@ -1,0 +1,19 @@
+module divmod
+fn divmod
+  params a:u64 b:u64
+  results q:u64 r:u64
+  body
+    mov q a
+    div q b
+    mov r a
+    rem r b
+    ret
+fn use_both
+  params x:u64
+  results s:u64
+  locals q:u64 r:u64
+  body
+    call (q r) divmod x 10
+    mov s q
+    add.wrap s r
+    ret

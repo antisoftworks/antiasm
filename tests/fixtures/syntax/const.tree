@@ -1,0 +1,9 @@
+module consts
+layout Pair (size 16) (align 8)
+  field a u64 @0
+  field b u64 @8
+const STD_OUTPUT_HANDLE u32 0xFFFFFFF5
+const PAGE u64 4096
+const TWO_PAGES u64 (* PAGE 2)
+const PAIR_B u64 Pair.b
+const PAIR_BYTES u64 (size_of Pair)

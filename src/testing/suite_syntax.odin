@@ -156,7 +156,6 @@ test_syntax_fixes :: proc(t: ^T) {
 }
 
 // The text form of diagnostics, as aasm fmt writes it.
-@(private = "file")
 rendered :: proc(file, source: string, diagnostics: []syntax.Diagnostic) -> string {
 	out := strings.builder_make(context.temp_allocator)
 	syntax.render(strings.to_writer(&out), file, source, diagnostics)
@@ -221,6 +220,7 @@ survives :: proc(t: ^T, name, source: string) {
 	}
 	again, more := syntax.format(text, context.temp_allocator)
 	expect(t, len(more) == 0 && again == text, "%s: damaged input formats to text that does not format to itself:\n%q\n%q", name, source, text)
+	expect(t, keeps_tree(source), "%s: aasm fmt changes the tree of damaged input:\n%q", name, source)
 }
 
 // aasm fmt run, as a person runs it, on each NAME.aasm of
@@ -250,7 +250,6 @@ test_syntax_diagnostics :: proc(t: ^T) {
 }
 
 // The fixtures of docs/language.md, in its order.
-@(private = "file")
 EXAMPLES := [?]string {
 	"lex-literals",
 	"module-use",
@@ -271,7 +270,6 @@ EXAMPLES := [?]string {
 }
 
 // A file of the repository, by its path from the root.
-@(private = "file")
 read_file :: proc(t: ^T, path: ..string) -> (text: string, ok: bool) {
 	parts := make([dynamic]string, context.temp_allocator)
 	append(&parts, t.root)

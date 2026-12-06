@@ -1,0 +1,16 @@
+module sum
+fn sum_u32
+  params p:ptr n:u64
+  results s:u32
+  locals i:u64 x:u32
+  body
+    mov s 0
+    mov i 0
+    jae i n .done
+    label .loop
+    mov x [(+ p (* i 4))]
+    add.wrap s x
+    add.wrap i 1
+    jb i n .loop
+    label .done
+    ret

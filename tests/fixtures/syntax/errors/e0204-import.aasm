@@ -1,0 +1,16 @@
+module m
+
+import k "k.dll" {
+	F :: fn "win64" (x: u32)
+G :: fn "win64" (x: u32)
+f :: fn() -> (r: u32) {
+	mov r, 1
+	ret
+}
+
+import l "l.dll" {
+	H :: fn "c" ()
+X :: u32 1
+
+import n "n.dll" {
+use u "u.aasm"

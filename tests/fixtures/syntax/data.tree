@@ -1,0 +1,7 @@
+module datas
+data hello readonly "hello\n"
+data path readonly "C:/temp/x.txt\0"
+data primes readonly u32 (array 2 3 5 7 11)
+data ratio readonly f64 0.25
+data counter writable u64 0
+data scratch writable (align 64) (zero 4096)
