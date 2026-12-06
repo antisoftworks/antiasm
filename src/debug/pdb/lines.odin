@@ -75,14 +75,16 @@ read_names :: proc(r: ^Reader) -> bool {
 	deleted_words := take_u32(r, &c) or_return
 	skip(r, &c, int(deleted_words) * 4) or_return
 
-	// One key and value for each bit set in the present set: the key is
-	// where the name starts, the value its stream.
-	for bit in 0 ..< int(present_words) * 32 {
-		if present[bit / 8] & (1 << uint(bit % 8)) == 0 { continue }
-		key := take_u32(r, &c) or_return
-		value := take_u32(r, &c) or_return
-		name := c_string_at(r, names, key, "named stream map", STREAM_INFO, strings_base) or_return
-		if name == "/names" { return read_string_table(r, int(value)) }
+	// One key and value for each bit set in the present set, in the bits'
+	// order: the key is where the name starts, the value its stream. Each
+	// pass clears the lowest bit set.
+	for bits in present {
+		for set := bits; set != 0; set &= set - 1 {
+			key := take_u32(r, &c) or_return
+			value := take_u32(r, &c) or_return
+			name := c_string_at(r, names, key, "named stream map", STREAM_INFO, strings_base) or_return
+			if name == "/names" { return read_string_table(r, int(value)) }
+		}
 	}
 	return fail(r, .Missing_Stream, "/names", -1, 0)
 }

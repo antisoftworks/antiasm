@@ -312,6 +312,7 @@ MALFORMED := [?]Malformed {
 	{name = "msf.block-map", file = proc(f: ^[dynamic]byte) { set32(f[:], 52, 11) }, want = {.Bad_Block, "MSF block map", -1, 52}},
 	{name = "msf.directory-size", file = proc(f: ^[dynamic]byte) { set32(f[:], 44, 512 * 129) }, want = {.Bad_Value, "MSF directory size", -1, 44}},
 	{name = "msf.directory-block", file = proc(f: ^[dynamic]byte) { set32(f[:], 3 * 512, 11) }, want = {.Bad_Block, "stream directory", -1, 0}},
+	{name = "msf.directory-short", file = proc(f: ^[dynamic]byte) { set32(f[:], 44, 2) }, want = {.Truncated, "stream directory", -1, 0}},
 	{name = "msf.stream-count", file = proc(f: ^[dynamic]byte) { set32(f[:], 4 * 512, 1000) }, want = {.Truncated, "stream directory", -1, 4}},
 	// Stream 1's size, then the block list of stream 8, the last.
 	{name = "msf.stream-size", file = proc(f: ^[dynamic]byte) { set32(f[:], 4 * 512 + 8, 512 * 12) }, want = {.Bad_Value, "stream size", -1, 8}},
@@ -380,13 +381,20 @@ MALFORMED := [?]Malformed {
 	// Module A's subsections: the last, the file checksums, starts at 240.
 	{name = "subsection.header", streams = proc(s: ^Synthetic) { set32(s.streams[S_DBI].bytes[:], 108, 238) }, want = {.Truncated, "C13 subsection", S_MODULE_A, 240}},
 	{name = "subsection.size", streams = proc(s: ^Synthetic) { set32(s.streams[S_MODULE_A].bytes[:], 244, 100) }, want = {.Truncated, "C13 subsection", S_MODULE_A, 248}},
+	{name = "subsection.size-cut", streams = proc(s: ^Synthetic) { set32(s.streams[S_DBI].bytes[:], 108, 242) }, want = {.Truncated, "C13 subsection", S_MODULE_A, 244}},
 
 	// Module A as one lines subsection, whose bytes start at 12.
+	{name = "lines.offset", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4)[:2]) }, want = {.Truncated, "lines subsection", S_MODULE_A, 12}},
+	{name = "lines.section", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4)[:5]) }, want = {.Truncated, "lines subsection", S_MODULE_A, 16}},
+	{name = "lines.flags", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4)[:7]) }, want = {.Truncated, "lines subsection", S_MODULE_A, 18}},
 	{name = "lines.header", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4)[:8]) }, want = {.Truncated, "lines subsection", S_MODULE_A, 20}},
+	{name = "lines.no-blocks", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4)) }},
+	{name = "block.file", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4, 0)[:14]) }, want = {.Truncated, "line block", S_MODULE_A, 24}},
 	{name = "lines.section-zero", modules = proc(s: ^Synthetic) { only_lines(s, lines_data(0x10, 0, false, 4, {0, {{0, 1}}})) }, want = {.Bad_Value, "section number", S_MODULE_A, 16}},
 	{name = "lines.section-past", modules = proc(s: ^Synthetic) { only_lines(s, lines_data(0x10, 3, false, 4, {0, {{0, 1}}})) }, want = {.Bad_Value, "section number", S_MODULE_A, 16}},
 	{name = "lines.address", modules = proc(s: ^Synthetic) { only_lines(s, lines_data(0xFFFF_F000, 1, false, 4, {0, {{0, 1}}})) }, want = {.Bad_Value, "contribution address", S_MODULE_A, 12}},
 	{name = "block.header", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4, 0)) }, want = {.Truncated, "line block", S_MODULE_A, 28}},
+	{name = "block.size-cut", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4, 0, 1)) }, want = {.Truncated, "line block", S_MODULE_A, 32}},
 	{name = "block.size", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4, 0, 1, 21, 0, 1)) }, want = {.Bad_Value, "line block", S_MODULE_A, 32}},
 	{name = "block.entries", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 0, 4, 0, 2, 28, 0, 1)) }, want = {.Truncated, "line block", S_MODULE_A, 36}},
 	{name = "block.columns", modules = proc(s: ^Synthetic) { only_lines(s, lines_header_and(0x10, 1, 4, 0, 1, 24, 0, 1)) }, want = {.Truncated, "line block", S_MODULE_A, 44}},
