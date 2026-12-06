@@ -5,3 +5,8 @@ package testing
 call_returning_u32 :: proc(code: []byte) -> (value: u32, ok: bool) {
 	return
 }
+
+@(private)
+forbid_dynamic_code :: proc() -> bool {
+	return false
+}

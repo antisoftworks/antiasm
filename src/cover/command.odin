@@ -22,12 +22,13 @@ EXIT_USAGE :: 2
 TIMEOUT_MS :: 10 * 60 * 1000
 
 Options :: struct {
-	filter: string,
-	json:   bool,
-	budget: int, // bytes; 0 for no limit
-	files:  []string, // what counts: paths from the root, with forward slashes
-	root:   string,
-	build:  string, // the folder of the debug build
+	filter:  string,
+	json:    bool,
+	budget:  int, // bytes; 0 for no limit
+	files:   []string, // what counts: paths from the root, with forward slashes
+	changed: string, // the sources before a change: only its lines count; "" for all
+	root:    string,
+	build:   string, // the folder of the debug build
 }
 
 // The options of args, or what is wrong with them.
@@ -40,7 +41,7 @@ parse_arguments :: proc(args: []string) -> (options: Options, problem: string) {
 		switch a := args[i]; {
 		case a == "--json":
 			options.json = true
-		case a == "--budget" || a == "--files" || a == "--root":
+		case a == "--budget" || a == "--files" || a == "--changed" || a == "--root":
 			if i + 1 >= len(args) { return {}, fmt.tprintf("%s needs a value", a) }
 			i += 1
 			switch value := args[i]; a {
@@ -54,6 +55,8 @@ parse_arguments :: proc(args: []string) -> (options: Options, problem: string) {
 					return {}, fmt.tprintf("--files takes a file or folder under the root, such as src/cover, not %q", value)
 				}
 				append(&files, path)
+			case "--changed":
+				options.changed = value
 			case:
 				options.root = value
 			}
@@ -77,7 +80,22 @@ command :: proc(args: []string, pin: toolchain.Pin, out, errors: io.Writer) -> i
 	if !found { return complain(errors, EXIT_USAGE, fmt.tprintf("no toolchain.lock in %s or above it (--root DIR)", options.root)) }
 	options.root = root
 	options.build = toolchain.path_of(root, "build", "cover")
+	if options.changed != "" {
+		if options.changed, problem = find_base(root, options.changed); problem != "" { return complain(errors, EXIT_USAGE, problem) }
+	}
 	return measure(options, pin, out, errors)
+}
+
+// The folder of --changed. It must be another copy of the repository: against
+// the repository itself nothing has changed, and every change would pass.
+@(private = "file")
+find_base :: proc(root, value: string) -> (base, problem: string) {
+	absolute, err := os.get_absolute_path(value, context.temp_allocator)
+	if err != nil || !os.is_file(toolchain.path_of(absolute, "toolchain.lock")) {
+		return "", fmt.tprintf("--changed takes a copy of the repository as it was before the change, and there is no toolchain.lock in %q", value)
+	}
+	if strings.equal_fold(forward(absolute), forward(root)) { return "", fmt.tprintf("--changed %q is this repository, not a copy from before the change", value) }
+	return absolute, ""
 }
 
 // The markers are checked first, then aasm is built and its tests run.
@@ -95,12 +113,16 @@ measure :: proc(options: Options, pin: toolchain.Pin, out, errors: io.Writer) ->
 	if err.kind != .None { return complain(errors, EXIT_FAILED, pdb.describe(err, context.temp_allocator)) }
 
 	chosen := choose(table.files, options.root, options.files)
+	changed: Changed
+	if options.changed != "" {
+		if changed, problem = read_changes(options.root, options.changed, chosen); problem != "" { return complain(errors, EXIT_FAILED, problem) }
+	}
 	points := breakpoints(table, chosen)
 	tests := []string{exe, "test", options.filter, "--root", options.root}
 	result, trace_err := trace(tests, points, TIMEOUT_MS, context.temp_allocator)
 	if trace_err != .None { return complain(errors, EXIT_FAILED, TRACE_ERROR_TEXT[trace_err]) }
 
-	report := collect(line_states(table, chosen, points, result), exclusions, result, table, chosen)
+	report := collect(line_states(table, chosen, points, result), exclusions, result, table, chosen, changed)
 	if options.json {
 		write_json(out, report, options.budget)
 	} else {

@@ -19,6 +19,7 @@ add_pdb_tests :: proc(suite: ^Suite) {
 	add(suite, "pdb.compiled.damaged", test_pdb_damaged)
 	add(suite, "pdb.synthetic.table", test_pdb_table)
 	add(suite, "pdb.synthetic.malformed", test_pdb_malformed)
+	add(suite, "pdb.synthetic.cut-headers", test_pdb_cut_headers)
 	add(suite, "pdb.synthetic.out-of-memory", test_pdb_out_of_memory)
 	add(suite, "pdb.read-file.missing", test_pdb_missing_file)
 	add(suite, "pdb.describe", test_pdb_describe)
@@ -233,6 +234,57 @@ test_pdb_malformed :: proc(t: ^T) {
 		pdb.destroy(table)
 		expect(t, err == c.want, "%s:\n  got  %v\n  want %v", c.name, err, c.want)
 	}
+}
+
+// The PDB info stream and the DBI stream cut inside each field of their
+// headers that MALFORMED does not already cut: the error names the structure
+// and the field's place, and the stream read before it is freed.
+@(private = "file")
+test_pdb_cut_headers :: proc(t: ^T) {
+	Cut :: struct {
+		stream, length: int,
+		what:           string,
+		at:             int, // where the field starts
+	}
+	cuts := []Cut {
+		// The named stream map: the strings' size and bytes, the table's
+		// size and capacity, the present set, the deleted set, and a value.
+		{S_INFO, 30, "named stream map", 28},
+		{S_INFO, 40, "named stream map", 32},
+		{S_INFO, 52, "named stream map", 49},
+		{S_INFO, 59, "named stream map", 57},
+		{S_INFO, 63, "named stream map", 61},
+		{S_INFO, 67, "named stream map", 65},
+		{S_INFO, 83, "named stream map", 81},
+		// The DBI header: the signature, the version to the symbol records,
+		// each substream's size, the MFC type server and the padding.
+		{S_DBI, 2, "DBI header", 0},
+		{S_DBI, 22, "DBI header", 4},
+		{S_DBI, 26, "DBI header", 24},
+		{S_DBI, 30, "DBI header", 28},
+		{S_DBI, 34, "DBI header", 32},
+		{S_DBI, 38, "DBI header", 36},
+		{S_DBI, 46, "DBI header", 44},
+		{S_DBI, 50, "DBI header", 48},
+		{S_DBI, 54, "DBI header", 52},
+		{S_DBI, 60, "DBI header", 56},
+	}
+	for cut in cuts {
+		s := synthetic()
+		resize(&s.streams[cut.stream].bytes, cut.length)
+		refused_with(t, assemble(&s)[:], {.Truncated, cut.what, cut.stream, cut.at}, cut)
+	}
+	// A deleted set that says it is longer than the stream.
+	s := synthetic()
+	set32(s.streams[S_INFO].bytes[:], 65, 100)
+	refused_with(t, assemble(&s)[:], {.Truncated, "named stream map", S_INFO, 69}, "the deleted set")
+}
+
+@(private = "file")
+refused_with :: proc(t: ^T, file: []byte, want: pdb.Error, name: any) {
+	table, err := pdb.read(file)
+	pdb.destroy(table)
+	expect(t, err == want, "%v:\n  got  %v\n  want %v", name, err, want)
 }
 
 // Every allocation the reader makes fails in turn: each gives
