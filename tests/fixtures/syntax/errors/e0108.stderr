@@ -28,3 +28,23 @@ e0108.aasm:6:10: error E0108: number literal 1.5e1_0 has a _ separator, not in v
 fix: delete 6:15-6:16
 6 | V :: f64 1.5e1_0
   |               -
+e0108.aasm:7:9: error E0107: decimal literal 0_1 has a leading zero
+7 | U :: u8 0_1
+  |         ^^^
+note: e0108.aasm:7:9: as decimal, write 1; as octal, write 0b1
+e0108.aasm:7:9: error E0108: number literal 0_1 has a _ separator, not in v0
+7 | U :: u8 0_1
+  |         ^^^
+fix: delete 7:10-7:11
+7 | U :: u8 0_1
+  |          -
+e0108.aasm:8:9: error E0107: decimal literal 00_9 has a leading zero
+8 | T :: u8 00_9
+  |         ^^^^
+note: e0108.aasm:8:9: as decimal, write 9
+e0108.aasm:8:9: error E0108: number literal 00_9 has a _ separator, not in v0
+8 | T :: u8 00_9
+  |         ^^^^
+fix: delete 8:11-8:12
+8 | T :: u8 00_9
+  |           -

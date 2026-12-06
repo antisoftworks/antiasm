@@ -275,6 +275,8 @@ top_decl :: proc(f: ^Formatter) -> bool {
 @(private = "file")
 import_decl :: proc(f: ^Formatter) -> bool {
 	take(f)
+	// The import is named by its NAME, for the note an error in it gets.
+	if kind(f) == .Ident { f.decl = f.tokens[f.pos] }
 	put(f, "import ")
 	name(f, true) or_return
 	put(f, " ")

@@ -226,7 +226,10 @@ lex_number :: proc(l: ^Lexer) {
 	end, separators := scan_digits(s, start, 10)
 	if !at(s, end, '.') {
 		check_separators(l, start, end, separators)
-		if separators == 0 && end - start > 1 && s[start] == '0' { leading_zero(l, start, end) }
+		// The leading zero is judged on the digits alone, so that the fix that
+		// deletes the separators does not bring it to light afterwards.
+		digits, _ := strings.remove_all(s[start:end], "_")
+		if len(digits) > 1 && digits[0] == '0' { leading_zero(l, start, end, digits) }
 		token(l, .Int, end)
 		return
 	}
@@ -282,12 +285,12 @@ check_separators :: proc(l: ^Lexer, start, end, separators: int) {
 // A decimal literal with a leading zero: octal or decimal is not known, so the
 // note shows both spellings (the octal one as binary, which v0 has).
 @(private = "file")
-leading_zero :: proc(l: ^Lexer, start, end: int) {
+leading_zero :: proc(l: ^Lexer, start, end: int, digits: string) {
 	text := l.source[start:end]
-	decimal := strings.trim_left(text, "0")
+	decimal := strings.trim_left(digits, "0")
 	if decimal == "" { decimal = "0" }
 	note: string
-	if strings.contains_any(text, "89") {
+	if strings.contains_any(digits, "89") {
 		note = fmt.aprintf("as decimal, write %s", decimal)
 	} else {
 		bits := strings.builder_make()
