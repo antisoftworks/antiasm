@@ -30,7 +30,7 @@ render :: proc(file, source: string, diagnostics: []Diagnostic, allocator := con
 @(private = "file")
 render_one :: proc(out: ^strings.Builder, file, source: string, d: Diagnostic) {
 	line, col := position(source, d.span.start)
-	fmt.sbprintf(out, "%s:%d:%d: error %v: %s\n", file, line, col, d.code, fill(CATALOGUE[d.code].template, d.args, 64))
+	fmt.sbprintf(out, "%s:%d:%d: error %v: %s\n", file, line, col, d.code, fill(CATALOGUE[d.code].template, d.args, true))
 	// A file the tool could not read has no lines to show.
 	if d.code >= .E0901 { return }
 

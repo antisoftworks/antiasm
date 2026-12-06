@@ -120,13 +120,18 @@ CATALOGUE := [Code]Entry {
 // The diagnostic of code at span, its message filled from args. Everything
 // is allocated in allocator.
 diagnostic :: proc(code: Code, span: Span, args: []Arg, allocator := context.allocator) -> Diagnostic {
-	return {code = code, span = span, message = fill(CATALOGUE[code].template, args, -1, allocator), args = slice.clone(args, allocator)}
+	return {code = code, span = span, message = fill(CATALOGUE[code].template, args, false, allocator), args = slice.clone(args, allocator)}
 }
 
+// The placeholder budget of the text form (docs/diagnostics.md): a value
+// longer than PLACEHOLDER_LIMIT bytes keeps its first PLACEHOLDER_KEPT.
+PLACEHOLDER_LIMIT :: 64
+PLACEHOLDER_KEPT :: 48
+
 // The template with each {name} replaced by the value of that arg. A value
-// longer than limit bytes (limit >= 0) is cut to its first 48 bytes and
-// marked, as the text form's budget asks.
-fill :: proc(template: string, args: []Arg, limit: int, allocator := context.allocator) -> string {
+// longer than PLACEHOLDER_LIMIT bytes, when shorten, is cut to its first
+// PLACEHOLDER_KEPT bytes and marked, as the text form's budget asks.
+fill :: proc(template: string, args: []Arg, shorten: bool, allocator := context.allocator) -> string {
 	out := strings.builder_make(allocator)
 	rest := template
 	for {
@@ -137,8 +142,8 @@ fill :: proc(template: string, args: []Arg, limit: int, allocator := context.all
 		name := rest[open + 1:close]
 		for arg in args {
 			if arg.name != name { continue }
-			if limit >= 0 && len(arg.value) > limit {
-				fmt.sbprintf(&out, "%s...(+%d bytes)", arg.value[:48], len(arg.value) - 48)
+			if shorten && len(arg.value) > PLACEHOLDER_LIMIT {
+				fmt.sbprintf(&out, "%s...(+%d bytes)", arg.value[:PLACEHOLDER_KEPT], len(arg.value) - PLACEHOLDER_KEPT)
 			} else {
 				strings.write_string(&out, arg.value)
 			}

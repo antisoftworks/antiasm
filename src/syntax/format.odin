@@ -220,6 +220,8 @@ misplaced_use :: proc(f: ^Formatter) {
 	line_start := first.start
 	for line_start > 0 && f.source[line_start - 1] != '\n' { line_start -= 1 }
 	open_line(f, 0, false, true)
+	// The declaration before it was read whole: an error here is not in it.
+	f.decl = {}
 	if !use_line(f) {
 		recover(f)
 		return
