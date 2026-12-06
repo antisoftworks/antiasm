@@ -26,7 +26,7 @@ Every diagnostic has these parts. The first six are always there.
 |---|---|
 | code | `E` and four digits for an error, `W` and four digits for a warning. Stable for ever ([Codes](#codes)). |
 | severity | `error` (the file is not built) or `warning` (it is built). `--deny-warnings` turns warnings into errors for the exit code only; their code and severity stay. |
-| stage | Where it was found: `lex`, `parse`, `resolve`, `check` or `verify` ([Order](#order-recovery-and-exit-codes)). |
+| stage | Where it was found: `lex`, `parse`, `resolve`, `check`, `verify` or `emit` ([Order](#order-recovery-and-exit-codes)). |
 | span | The exact bytes the diagnostic is about ([Spans](#spans)). |
 | message | One line, starting in lower case, with no full stop at the end. Built from the code's template in [the catalogue](#the-catalogue) by filling its `{placeholders}`. |
 | args | The values that filled the placeholders, by name. The names are part of the code's contract; the wording around them is not. |
@@ -147,7 +147,7 @@ The template budget is checked against this catalogue by a test, so a message ca
 ## Order, recovery and exit codes
 
 - Diagnostics are sorted by file in the order the files were read, then by the span's start byte, then by code. The same input gives the same output, byte for byte.
-- Stages run in order: `lex`, `parse`, `resolve` (names, modules, imports, labels), `check` (types, operands, operations, constants, layouts, contracts, L0 blocks against the instruction tables) and `verify` (facts about paths: every result written, every read after a write, memory against `#reads` and `#writes`). A declaration with an error from an earlier stage is not checked by a later one, so one mistake gives one diagnostic, not a cascade.
+- Stages run in order: `lex`, `parse`, `resolve` (names, modules, imports, labels), `check` (types, operands, operations, constants, layouts, contracts, L0 blocks against the instruction tables), `verify` (facts about paths: every result written, every read after a write, memory against `#reads` and `#writes`) and `emit` (the output laid out: every fixup against the final addresses). A declaration with an error from an earlier stage is not checked by a later one, so one mistake gives one diagnostic, not a cascade.
 - After a syntax error the parser skips to the next top-level declaration and reports nothing in the text it skipped. The skipped declaration is said once, as a note on the error: `note: rest of sum8 not checked`.
 - An unknown name is reported at its first use in each function. Further uses in that function are counted in one note (`note: used 3 more times in sum8`), not dropped.
 - Exit codes: 0 with no errors, 1 when there is at least one error (or a warning under `--deny-warnings`), 2 when the tool could not do its work (a bad command line, E09xx).
@@ -168,6 +168,7 @@ The template budget is checked against this catalogue by a test, so a message ca
 | Operations | 05xx | L1 operations, operands, types, suffixes |
 | Constants, data, layouts | 06xx | constant values, data, layout fields |
 | Functions and contracts | 07xx | calls, results, contracts and their checks |
+| Output | 08xx | executables and objects: their layout and fixups |
 | Tool | 09xx | files the tool cannot read, limits, internal faults |
 
 ## The catalogue
@@ -330,12 +331,20 @@ Each row gives the code, the stage, the message template (with `{placeholders}` 
 | E0717 | check | `convention {conv} cannot pass {type} on {target}` | · |
 | E0718 | check | `{fn} and {other} export the same symbol {symbol}` | · |
 
+### 08xx Output
+
+| Code | Stage | Message | Fix |
+|---|---|---|---|
+| E0801 | emit | `{kind} fixup at {place} to {target} needs {value}, out of its range` | · (the span is the instruction whose operand holds the fixup; `{place}` is its field, as `.text+0xB`, `{target}` a DLL's function, as `kernel32.dll!ExitProcess`, or a place in the code, `{value}` the distance in signed hexadecimal) |
+
 ### 09xx Tool
 
 | Code | Stage | Message | Fix |
 |---|---|---|---|
 | E0901 | lex | `cannot read {path}: {reason}` | · |
 | E0902 | lex | `{path} is {size} bytes; v0 reads files up to 16 MiB` | · |
+| E0903 | emit | `the image would be {size} bytes, past the 4 GiB a PE image can hold` | · (`{size}`: in memory, in decimal) |
+| E0904 | any | `out of memory while {doing}` | · |
 | E0999 | any | `internal error in {where}; this is a bug in aasm` | · (the tool also sends its own failure report) |
 
 ## Fixtures
