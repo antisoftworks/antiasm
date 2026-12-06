@@ -47,6 +47,7 @@ command :: proc(args: []string, pin: toolchain.Pin, version: string, out, errors
 		add_cover_tests(&suite)
 		add_changed_tests(&suite)
 		add_x64_tests(&suite)
+		add_pe_tests(&suite)
 	}
 
 	// The repository is looked for from --root, or from here, upwards.

@@ -21,6 +21,21 @@ DYNAMIC_CODE_POLICY :: 2
 @(private = "file")
 PROHIBIT_DYNAMIC_CODE :: 1
 
+foreign import native_imagehlp "system:Imagehlp.lib"
+
+@(private, default_calling_convention = "system")
+foreign native_imagehlp {
+	CheckSumMappedFile :: proc(base: rawptr, length: u32, header_sum, check_sum: ^u32) -> rawptr ---
+}
+
+// Windows' own checksum of an image (imagehlp's CheckSumMappedFile), the
+// oracle for the PE writer's. ok is false when Windows finds no PE headers.
+system_checksum :: proc(image: []byte) -> (sum: u32, ok: bool) {
+	in_header: u32
+	ok = CheckSumMappedFile(raw_data(image), u32(len(image)), &in_header, &sum) != nil
+	return
+}
+
 // From here on this process may make no memory executable, so that
 // call_returning_u32 is refused by Windows itself (the failing suite).
 @(private)
