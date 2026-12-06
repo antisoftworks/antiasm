@@ -8,7 +8,8 @@
 // the cases before them, which is why a line that holds code that ran and
 // code that did not is not run. With "access" the program writes through a
 // nil pointer at the line marked "faults", with "trap" it stops at the line
-// marked "traps", and with "hang" it waits for ever.
+// marked "traps", with "hang" it waits for ever, and with "busy" eight
+// threads start threads for ever, a stream of debug events.
 package known
 
 import "base:intrinsics"
@@ -47,6 +48,19 @@ counted :: proc(n: int) -> int { // ran
 	return n
 }
 
+// Only the argument "busy" starts them: eight threads that each start threads
+// for ever, so a debug event always waits.
+idle :: proc "system" (parameter: rawptr) -> win.DWORD { return 0 } // not run
+
+churn :: proc "system" (parameter: rawptr) -> win.DWORD { // not run
+	// The loop's jump back is on its closing brace.
+	for { // not run
+		thread := win.CreateThread(nil, 0, idle, nil, 0, nil) // not run
+		win.WaitForSingleObject(thread, win.INFINITE) // not run
+		win.CloseHandle(thread) // not run
+	} // not run
+}
+
 // Only the argument "other" calls it.
 tripled :: proc "contextless" (n: int) -> int {
 	return n * 3 // not run
@@ -61,6 +75,9 @@ main :: proc() { // ran
 	case "trap":
 		intrinsics.debug_trap() // traps
 	case "hang":
+		win.WaitForSingleObject(win.GetCurrentProcess(), win.INFINITE) // not run
+	case "busy":
+		for _ in 0 ..< 8 { win.CreateThread(nil, 0, churn, nil, 0, nil) } // not run
 		win.WaitForSingleObject(win.GetCurrentProcess(), win.INFINITE) // not run
 	case "other":
 		fmt.println(tripled(len(mode))) // not run

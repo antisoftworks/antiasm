@@ -30,6 +30,7 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.trace.crash-access", test_trace_crash_access)
 	add(suite, "cover.trace.crash-trap", test_trace_crash_trap)
 	add(suite, "cover.trace.time-limit", test_trace_time_limit)
+	add(suite, "cover.trace.time-limit-busy", test_trace_time_limit_busy)
 	add(suite, "cover.trace.cannot-start", test_trace_cannot_start)
 	add(suite, "cover.trace.bad-breakpoint", test_trace_bad_breakpoint)
 	add(suite, "cover.command.arguments", test_command_arguments)
@@ -416,6 +417,16 @@ test_trace_time_limit :: proc(t: ^T) {
 	k, built := known(t)
 	if !built { return }
 	result, ran := run_known(t, k, "hang", k.points, 1000)
+	if !ran { return }
+	expect(t, result.timed_out && !result.crashed, "timed out %v, crashed %v", result.timed_out, result.crashed)
+}
+
+// A program that never stops making debug events is stopped at the limit too.
+@(private = "file")
+test_trace_time_limit_busy :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	result, ran := run_known(t, k, "busy", k.points, 1000)
 	if !ran { return }
 	expect(t, result.timed_out && !result.crashed, "timed out %v, crashed %v", result.timed_out, result.crashed)
 }
