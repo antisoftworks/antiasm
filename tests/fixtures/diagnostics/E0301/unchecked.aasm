@@ -1,0 +1,15 @@
+module unchecked
+
+// A resolve error: f is not checked, so its add gives no E0506.
+f :: fn(a: u32) -> (r: u32) {
+	mov total, a
+	add r, 1
+	ret
+}
+
+// g resolves, so it is checked.
+g :: fn(a: u32) -> (r: u32) {
+	mov r, a
+	add r, 1
+	ret
+}

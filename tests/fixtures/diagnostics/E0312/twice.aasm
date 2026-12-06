@@ -1,0 +1,6 @@
+module twice
+
+f :: fn(a: u32, a: u32) -> (r: u32) [r: u32] {
+	mov r, a
+	ret
+}

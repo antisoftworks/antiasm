@@ -1,0 +1,6 @@
+end.aasm:5:1: error E0707: the body of f can reach its end without ret
+5 | }
+  | ^
+end.aasm:8:1: error E0707: the body of g can reach its end without ret
+8 | }
+  | ^

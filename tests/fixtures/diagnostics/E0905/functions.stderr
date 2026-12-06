@@ -1,0 +1,57 @@
+functions.aasm:3:1: error E0905: rodata is not supported by this aasm yet
+3 | table :: rodata u8 [1, 2]
+  | ^^^^^
+functions.aasm:6:9: error E0905: a region with a range is not supported by this aasm yet
+6 |     #reads a[0 : n], table
+  |            ^
+functions.aasm:6:19: error E0905: a region over data is not supported by this aasm yet
+6 |     #reads a[0 : n], table
+  |                      ^^^^^
+functions.aasm:8:2: error E0905: #align is not supported by this aasm yet
+8 |     #align a 16
+  |     ^^^^^^^^^^^
+functions.aasm:9:2: error E0905: #cpu is not supported by this aasm yet
+9 |     #cpu avx2
+  |     ^^^^^^^^^
+functions.aasm:10:2: error E0905: #clobber is not supported by this aasm yet
+10 |     #clobber win64.volatile
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+functions.aasm:13:57: error E0905: a slot is not supported by this aasm yet
+13 | body :: fn(p: ptr, x: f32) -> (r: u64, y: f32, q: ptr) [buf: slot [8]u8] {
+   |                                                         ^^^
+functions.aasm:15:1: error E0905: a label is not supported by this aasm yet
+15 | .again:
+   | ^^^^^^
+functions.aasm:16:9: error E0905: a memory operand is not supported by this aasm yet
+16 |     mov r, [p]
+   |            ^^^
+functions.aasm:17:6: error E0905: a memory operand is not supported by this aasm yet
+17 |     mov [p], r
+   |         ^^^
+functions.aasm:18:14: error E0905: a memory operand is not supported by this aasm yet
+18 |     add.wrap r, [p]
+   |                 ^^^
+functions.aasm:19:9: error E0905: an address is not supported by this aasm yet
+19 |     mov q, &table
+   |            ^^^^^^
+functions.aasm:20:9: error E0905: a label is not supported by this aasm yet
+20 |     mov q, .again
+   |            ^^^^^^
+functions.aasm:21:9: error E0905: an immediate of type f32 is not supported by this aasm yet
+21 |     mov y, 1.0
+   |            ^^^
+functions.aasm:22:2: error E0905: mul is not supported by this aasm yet
+22 |     mul.wrap r, 3
+   |     ^^^
+functions.aasm:23:7: error E0905: a call through a module or an import is not supported by this aasm yet
+23 |     call kernel32.ExitProcess(0)
+   |          ^^^^^^^^^^^^^^^^^^^^
+functions.aasm:24:2: error E0704: kernel gives 0 results, 1 destinations given
+24 |     call r, kernel(p, [p])
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+functions.aasm:24:20: error E0905: a memory operand is not supported by this aasm yet
+24 |     call r, kernel(p, [p])
+   |                       ^^^
+functions.aasm:25:2: error E0905: an x64 block is not supported by this aasm yet
+25 |     x64 [in r; out r; clobber flags] {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

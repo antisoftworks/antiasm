@@ -1,0 +1,16 @@
+module entry
+
+main :: fn(a: u32) -> (code: u32)
+	#entry
+	{
+	mov code, a
+	ret
+}
+
+start :: fn() -> (code: u64)
+	#entry
+	---
+
+none :: fn()
+	#entry
+	---

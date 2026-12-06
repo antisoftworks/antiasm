@@ -1,7 +1,7 @@
 // Diagnostics as docs/diagnostics.md describes them: a code from the
 // catalogue, an exact span, the values that fill the code's template, an
-// optional fix of exact edits, and notes. Every diagnostic of this package is
-// an error.
+// optional fix of exact edits, and notes. Every diagnostic so far is an
+// error. The codes of every stage are here, so that one renderer serves all.
 package syntax
 
 import "core:fmt"
@@ -17,6 +17,9 @@ Span :: struct {
 Stage :: enum u8 {
 	Lex,
 	Parse,
+	Resolve,
+	Check,
+	Verify,
 }
 
 Arg :: struct {
@@ -46,7 +49,8 @@ Diagnostic :: struct {
 	notes: []Note,
 }
 
-// The codes this package gives.
+// The codes aasm gives: this package's (lex, parse, and the tool's reading of
+// files) and src/ir's (resolve, check, verify).
 Code :: enum u8 {
 	E0101,
 	E0102,
@@ -74,8 +78,39 @@ Code :: enum u8 {
 	E0210,
 	E0211,
 	E0212,
+	E0301,
+	E0302,
+	E0303,
+	E0309,
+	E0310,
+	E0312,
+	E0501,
+	E0502,
+	E0504,
+	E0505,
+	E0506,
+	E0508,
+	E0510,
+	E0511,
+	E0524,
+	E0601,
+	E0602,
+	E0603,
+	E0604,
+	E0605,
+	E0701,
+	E0702,
+	E0703,
+	E0704,
+	E0705,
+	E0706,
+	E0707,
+	E0708,
+	E0709,
+	E0714,
 	E0901,
 	E0902,
+	E0905,
 }
 
 Entry :: struct {
@@ -112,8 +147,39 @@ CATALOGUE := [Code]Entry {
 	.E0210 = {.Parse, "{word} is a reserved word and cannot be a name"},
 	.E0211 = {.Parse, "{word} is kept for a later version and is not in v0"},
 	.E0212 = {.Parse, "call is not allowed in an L0 block in v0"},
+	.E0301 = {.Resolve, "unknown name {name}"},
+	.E0302 = {.Resolve, "{name} is declared twice in module {module}"},
+	.E0303 = {.Resolve, "{name} in {fn} repeats a top-level name of the module"},
+	.E0309 = {.Resolve, "unknown calling convention {conv}; it is win64, c or vectorcall"},
+	.E0310 = {.Resolve, "#entry is on both {fn} and {other}"},
+	.E0312 = {.Resolve, "{name} is declared twice in {fn}"},
+	.E0501 = {.Check, "{op} needs one type: {a} is {ta}, {b} is {tb}"},
+	.E0502 = {.Check, "{op} does not take {type}"},
+	.E0504 = {.Check, "{value} does not fit {type}"},
+	.E0505 = {.Check, "the destination of {op} must be a register"},
+	.E0506 = {.Check, "{op} needs .wrap or .trap"},
+	.E0508 = {.Check, "suffix {suffix} says nothing here"},
+	.E0510 = {.Check, "unknown operation {op}"},
+	.E0511 = {.Check, "{op} takes {expected} operands, {found} given"},
+	.E0524 = {.Verify, "{name} is read before it is written on some path"},
+	.E0601 = {.Check, "{name} is {value}, which does not fit {type}"},
+	.E0602 = {.Check, "{name} is not a constant and cannot be used in a constant expression"},
+	.E0603 = {.Check, "constant cycle: {cycle}"},
+	.E0604 = {.Check, "{name} is {type}, but {expected} is needed here"},
+	.E0605 = {.Check, "{kind} literal where {type} is needed"},
+	.E0701 = {.Verify, "result {name} is not written on every path to ret"},
+	.E0702 = {.Check, "{fn} takes {expected} arguments, {found} given"},
+	.E0703 = {.Check, "argument {index} of {fn} is {type}; parameter {param} is {ptype}"},
+	.E0704 = {.Check, "{fn} gives {expected} results, {found} destinations given"},
+	.E0705 = {.Check, "result {index} of {fn} is {type}; destination {dest} is {dtype}"},
+	.E0706 = {.Check, "#entry function {fn} must take no parameters and return one u32"},
+	.E0707 = {.Verify, "the body of {fn} can reach its end without ret"},
+	.E0708 = {.Verify, "{fn} reads {region}, outside its #reads"},
+	.E0709 = {.Verify, "{fn} writes {region}, outside its #writes"},
+	.E0714 = {.Check, "region {name} is not a ptr parameter or a data name"},
 	.E0901 = {.Lex, "cannot read {path}: {reason}"},
 	.E0902 = {.Lex, "{path} is {size} bytes; v0 reads files up to 16 MiB"},
+	.E0905 = {.Check, "{construct} is not supported by this aasm yet"},
 }
 
 // The diagnostic of code at span with args. Everything

@@ -1,0 +1,33 @@
+declarations.aasm:3:1: error E0905: use of another module is not supported by this aasm yet
+3 | use other "other.aasm"
+  | ^^^^^^^^^^^^^^^^^^^^^^
+declarations.aasm:5:1: error E0905: a layout is not supported by this aasm yet
+5 | Pair :: layout #size 16 #align 8 {
+  | ^^^^
+declarations.aasm:10:8: error E0905: an import is not supported by this aasm yet
+10 | import kernel32 "kernel32.dll" {
+   |        ^^^^^^^^
+declarations.aasm:14:1: error E0905: rodata is not supported by this aasm yet
+14 | greeting :: rodata "hi"
+   | ^^^^^^^^
+declarations.aasm:15:1: error E0905: data is not supported by this aasm yet
+15 | counter :: data u64 0
+   | ^^^^^^^
+declarations.aasm:16:10: error E0905: a constant of type f64 is not supported by this aasm yet
+16 | RATIO :: f64 0.5
+   |          ^^^
+declarations.aasm:17:12: error E0905: a constant of type ptr is not supported by this aasm yet
+17 | NOWHERE :: ptr 0
+   |            ^^^
+declarations.aasm:18:10: error E0905: a layout field is not supported by this aasm yet
+18 | B :: u64 Pair.b
+   |          ^^^^^^
+declarations.aasm:19:10: error E0905: size_of is not supported by this aasm yet
+19 | S :: u64 size_of(Pair)
+   |          ^^^^^^^^^^^^^
+declarations.aasm:20:10: error E0905: align_of is not supported by this aasm yet
+20 | A :: u64 align_of(Pair)
+   |          ^^^^^^^^^^^^^^
+declarations.aasm:21:10: error E0905: len is not supported by this aasm yet
+21 | L :: u64 len(greeting)
+   |          ^^^^^^^^^^^^^

@@ -50,6 +50,7 @@ command :: proc(args: []string, pin: toolchain.Pin, version: string, out, errors
 		add_pe_tests(&suite)
 		add_syntax_tests(&suite)
 		add_parse_tests(&suite)
+		add_ir_tests(&suite)
 	}
 
 	// The repository is looked for from --root, or from here, upwards.

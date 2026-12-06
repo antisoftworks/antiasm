@@ -1,0 +1,17 @@
+module again
+
+LIMIT :: u32 MAXIMUM + 1
+
+count :: fn(a: u32) -> (r: u32) {
+	mov total, a
+	add.wrap total, 1
+	add.wrap total, 2
+	call r, missing(a)
+	mov r, aa
+	ret
+}
+
+twice :: fn(a: u32) -> (r: u32) {
+	mov total, a
+	ret
+}

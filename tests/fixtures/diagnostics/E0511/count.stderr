@@ -1,0 +1,9 @@
+count.aasm:4:2: error E0511: mov takes 2 operands, 1 given
+4 |     mov r
+  |     ^^^^^
+count.aasm:5:2: error E0511: add takes 2 operands, 3 given
+5 |     add.wrap r, a, a
+  |     ^^^^^^^^^^^^^^^^
+count.aasm:6:2: error E0511: ret takes 0 operands, 1 given
+6 |     ret r
+  |     ^^^^^

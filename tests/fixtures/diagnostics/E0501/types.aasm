@@ -1,0 +1,12 @@
+module types
+
+signed_to_unsigned :: fn(a: i32) -> (r: u32) {
+	mov r, a
+	ret
+}
+
+widen :: fn(a: u32, b: u64) -> (r: u64) {
+	mov r, b
+	add.wrap r, a
+	ret
+}

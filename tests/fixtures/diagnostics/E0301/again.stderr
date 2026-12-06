@@ -1,0 +1,19 @@
+again.aasm:3:14: error E0301: unknown name MAXIMUM
+3 | LIMIT :: u32 MAXIMUM + 1
+  |              ^^^^^^^
+again.aasm:6:6: error E0301: unknown name total
+6 |     mov total, a
+  |         ^^^^^
+note: again.aasm:7:11: used 2 more times in count
+again.aasm:9:10: error E0301: unknown name missing
+9 |     call r, missing(a)
+  |             ^^^^^^^
+again.aasm:10:9: error E0301: unknown name aa
+10 |     mov r, aa
+   |            ^^
+maybe: replace 10:9-10:11 with "a"
+10 |     mov r, a
+   |            +
+again.aasm:15:6: error E0301: unknown name total
+15 |     mov total, a
+   |         ^^^^^

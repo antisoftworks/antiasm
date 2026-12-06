@@ -1,0 +1,15 @@
+dest.aasm:6:6: error E0505: the destination of mov must be a register
+6 |     mov 5, a
+  |         ^
+dest.aasm:7:11: error E0505: the destination of add must be a register
+7 |     add.wrap N, 1
+  |              ^
+dest.aasm:8:11: error E0505: the destination of sub must be a register
+8 |     sub.wrap [p], 1
+  |              ^^^
+dest.aasm:9:6: error E0505: the destination of mov must be a register
+9 |     mov nil, p
+  |         ^^^
+dest.aasm:10:7: error E0505: the destination of call must be a register
+10 |     call N, f(a, p)
+   |          ^

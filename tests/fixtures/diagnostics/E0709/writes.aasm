@@ -1,0 +1,53 @@
+module writes
+
+writes_a :: fn(a: ptr, b: ptr)
+	#writes a
+	---
+
+// No contract: it writes what its calls write, through its parameters.
+pass :: fn(x: ptr, y: ptr) {
+	call writes_a(y, x)
+	call writes_a(nil, x)
+	ret
+}
+
+// And this one, through a local register, writes what its callers cannot name.
+hide :: fn(x: ptr) [t: ptr] {
+	mov t, x
+	call writes_a(t, x)
+	call writes_a(x, t)
+	ret
+}
+
+loop :: fn(x: ptr, y: ptr) {
+	call loop(y, x)
+	call pass(x, y)
+	ret
+}
+
+// No contract: it writes what hide writes, through hide's local.
+via :: fn(x: ptr) {
+	call hide(x)
+	ret
+}
+
+// A region through a local is left to the interpreter (EFF-3): hide passes.
+keep :: fn(p: ptr, q: ptr)
+	#writes p
+	{
+	call pass(p, q)
+	call pass(q, p)
+	call hide(p)
+	call via(p)
+	call loop(p, q)
+	ret
+}
+
+// Under none it is shown to write, directly and through via.
+sealed :: fn(p: ptr)
+	#writes none
+	{
+	call hide(p)
+	call via(p)
+	ret
+}

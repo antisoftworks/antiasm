@@ -1,0 +1,3 @@
+two.aasm:5:9: error E0301: unknown name ab
+5 |     mov r, ab
+  |            ^^

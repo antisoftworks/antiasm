@@ -1,0 +1,8 @@
+twice.aasm:10:1: error E0302: f is declared twice in module twice
+10 | f :: fn() ---
+   | ^
+note: twice.aasm:5:1: first declared here
+twice.aasm:12:1: error E0302: SIZE is declared twice in module twice
+12 | SIZE :: u32 8
+   | ^^^^
+note: twice.aasm:3:1: first declared here

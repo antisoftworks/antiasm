@@ -1,0 +1,7 @@
+module unknown
+
+f :: fn(a: u32) -> (r: u32) {
+	mvo r, a
+	frob r
+	ret
+}

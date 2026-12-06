@@ -1,0 +1,12 @@
+module twice
+
+SIZE :: u64 8
+
+f :: fn(a: u64) -> (r: u64) {
+	mov r, a
+	ret
+}
+
+f :: fn() ---
+
+SIZE :: u32 8

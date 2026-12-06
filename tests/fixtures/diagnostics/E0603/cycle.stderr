@@ -1,0 +1,6 @@
+cycle.aasm:5:10: error E0603: constant cycle: A -> B -> C -> A
+5 | C :: u64 A - 3
+  |          ^
+cycle.aasm:7:13: error E0603: constant cycle: SELF -> SELF
+7 | SELF :: u32 SELF
+  |             ^^^^

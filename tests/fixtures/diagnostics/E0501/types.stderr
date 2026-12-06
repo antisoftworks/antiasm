@@ -1,0 +1,6 @@
+types.aasm:4:6: error E0501: mov needs one type: r is u32, a is i32
+4 |     mov r, a
+  |         ^^^^
+types.aasm:10:11: error E0501: add needs one type: r is u64, a is u32
+10 |     add.wrap r, a
+   |              ^^^^

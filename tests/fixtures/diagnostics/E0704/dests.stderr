@@ -1,0 +1,6 @@
+dests.aasm:10:2: error E0704: divmod gives 2 results, 1 destinations given
+10 |     call s, divmod(x)
+   |     ^^^^^^^^^^^^^^^^^
+dests.aasm:11:2: error E0704: divmod gives 2 results, 0 destinations given
+11 |     call divmod(x)
+   |     ^^^^^^^^^^^^^^

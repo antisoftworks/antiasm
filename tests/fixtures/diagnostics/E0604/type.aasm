@@ -1,0 +1,11 @@
+module types
+
+STEP :: u64 8
+SMALL :: u32 STEP
+
+f :: fn(a: u32) -> (r: u32) {
+	mov r, STEP
+	call r, STEP(a)
+	call r, a(a)
+	ret
+}

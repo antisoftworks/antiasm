@@ -1,0 +1,9 @@
+module typo
+
+STEP :: u64 8
+
+next :: fn(i: u64) -> (r: u64) {
+	mov r, i
+	add.wrap r, STPE
+	ret
+}

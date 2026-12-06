@@ -1,0 +1,6 @@
+typo.aasm:7:14: error E0301: unknown name STPE
+7 |     add.wrap r, STPE
+  |                 ^^^^
+maybe: replace 7:14-7:18 with "STEP"
+7 |     add.wrap r, STEP
+  |                 ++++

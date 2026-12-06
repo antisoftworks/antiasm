@@ -1,0 +1,8 @@
+result.aasm:3:29: error E0701: result s is not written on every path to ret
+3 | f :: fn(a: u32) -> (r: u32, s: u32) {
+  |                             ^
+note: result.aasm:5:2: ret is here
+result.aasm:8:21: error E0701: result r is not written on every path to ret
+8 | g :: fn(a: u32) -> (r: u32) {
+  |                     ^
+note: result.aasm:9:2: ret is here

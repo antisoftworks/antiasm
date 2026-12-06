@@ -1,0 +1,12 @@
+before.aasm:4:9: error E0524: x is read before it is written on some path
+4 |     mov r, x
+  |            ^
+note: before.aasm:3:1: the path starts here
+before.aasm:6:11: error E0524: y is read before it is written on some path
+6 |     add.wrap y, a
+  |              ^
+note: before.aasm:3:1: the path starts here
+before.aasm:12:11: error E0524: r is read before it is written on some path
+12 |     add.wrap r, a
+   |              ^
+note: before.aasm:11:1: the path starts here

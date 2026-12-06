@@ -1,0 +1,15 @@
+module fit
+
+f :: fn() -> (a: u8, b: i8, c: i32, d: u64, e: u8, g: i8) {
+	mov a, 256
+	mov b, -129
+	mov c, 0xFFFFFFFF
+	mov d, 18446744073709551616
+	mov e, 200 + 100
+	mov g, 0x100
+	mov a, -1
+	mov a, 255
+	mov b, -128
+	mov b, 0b11111111
+	ret
+}

@@ -1,0 +1,18 @@
+kind.aasm:4:9: error E0605: integer literal where ptr is needed
+4 |     mov q, 0
+  |            ^
+kind.aasm:5:9: error E0605: float literal where u32 is needed
+5 |     mov r, 1.5
+  |            ^^^
+kind.aasm:6:9: error E0605: nil literal where u32 is needed
+6 |     mov r, nil
+  |            ^^^
+kind.aasm:8:9: error E0605: integer literal where ptr is needed
+8 |     mov q, 4 + p
+  |            ^
+kind.aasm:8:13: error E0602: p is not a constant and cannot be used in a constant expression
+8 |     mov q, 4 + p
+  |                ^
+kind.aasm:12:10: error E0605: float literal where u32 is needed
+12 | P :: u32 2.5
+   |          ^^^

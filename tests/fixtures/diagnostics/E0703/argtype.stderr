@@ -1,0 +1,6 @@
+argtype.aasm:10:14: error E0703: argument 1 of add is u64; parameter a is u32
+10 |     call r, add(x, 300)
+   |                 ^
+argtype.aasm:11:17: error E0703: argument 2 of add is i32; parameter b is u32
+11 |     call r, add(1, y)
+   |                    ^

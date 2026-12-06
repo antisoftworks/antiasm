@@ -1,0 +1,33 @@
+module reads
+
+unknown :: fn(p: ptr) ---
+
+reads_a :: fn(a: ptr, b: ptr)
+	#reads a
+	---
+
+pure :: fn(p: ptr)
+	#reads none
+	{
+	call unknown(p)
+	ret
+}
+
+only_first :: fn(p: ptr, q: ptr)
+	#reads p
+	[local: ptr] {
+	call reads_a(q, p)
+	call reads_a(p, q)
+	mov local, q
+	call reads_a(local, q)
+	call reads_a(nil, q)
+	ret
+}
+
+none_local :: fn(p: ptr)
+	#reads none
+	[local: ptr] {
+	mov local, p
+	call reads_a(local, p)
+	ret
+}

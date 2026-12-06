@@ -1,0 +1,13 @@
+module args
+
+add :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, a
+	add.wrap r, b
+	ret
+}
+
+main :: fn() -> (code: u32) {
+	call code, add(2)
+	call code, add(2, 3, 4)
+	ret
+}

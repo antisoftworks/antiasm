@@ -1,0 +1,24 @@
+suffix.aasm:4:6: error E0508: suffix .wrap says nothing here
+4 |     mov.wrap r, a
+  |         ^^^^
+fix: delete 4:5-4:10
+4 |     mov.wrap r, a
+  |        -----
+suffix.aasm:5:6: error E0508: suffix .u32 says nothing here
+5 |     add.u32.wrap r, 1
+  |         ^^^
+fix: delete 5:5-5:9
+5 |     add.u32.wrap r, 1
+  |        ----
+suffix.aasm:6:11: error E0508: suffix .wrap says nothing here
+6 |     sub.trap.wrap r, 1
+  |              ^^^^
+fix: delete 6:10-6:15
+6 |     sub.trap.wrap r, 1
+  |             -----
+suffix.aasm:7:6: error E0508: suffix .u32 says nothing here
+7 |     ret.u32
+  |         ^^^
+fix: delete 7:5-7:9
+7 |     ret.u32
+  |        ----

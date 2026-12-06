@@ -1,0 +1,6 @@
+args.aasm:10:2: error E0702: add takes 2 arguments, 1 given
+10 |     call code, add(2)
+   |     ^^^^^^^^^^^^^^^^^
+args.aasm:11:2: error E0702: add takes 2 arguments, 3 given
+11 |     call code, add(2, 3, 4)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^

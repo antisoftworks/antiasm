@@ -1,0 +1,7 @@
+module cycle
+
+A :: u64 B + 1
+B :: u64 C * 2
+C :: u64 A - 3
+D :: u64 A
+SELF :: u32 SELF

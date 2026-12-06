@@ -1,0 +1,4 @@
+unknown.aasm:7:2: error E0506: add needs .wrap or .trap
+7 |     add r, 1
+  |     ^^^
+note: unknown.aasm:7:2: .wrap keeps the result mod 2^N; .trap traps when it does not fit
