@@ -78,6 +78,7 @@ test_command :: proc(args: []string, pin: testing.Pin) -> int {
 	defer testing.destroy(&suite)
 	testing.add_bootstrap_tests(&suite)
 	testing.add_abi_tests(&suite)
+	testing.add_pdb_tests(&suite)
 
 	// The repository is looked for from --root, or from here, upwards.
 	from := root

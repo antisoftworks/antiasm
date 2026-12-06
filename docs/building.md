@@ -38,6 +38,7 @@ Each test prints one line (`pass`, `FAIL` or `skip`), with details of a failure 
 | `toolchain.` | `aasm` was built with the locked compiler |
 | `fixture.` | byte fixtures in `tests/fixtures`; `fixture.x64.return-constant` calls its machine code natively |
 | `abi.` | the [ABI probes](targets/win64-abi-probes.md); these build with the locked compiler, so it must be fetched |
+| `pdb.` | the PDB line-table reader (`src/debug/pdb`): a synthetic PDB, every malformed form it refuses, and `pdb.compiled.` on a PDB the locked compiler writes for `tests/fixtures/pdb/lines` |
 
 CI (`.github/workflows/ci.yml`) runs the same build and `aasm test` on Windows for every pull request.
 
