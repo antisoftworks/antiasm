@@ -25,6 +25,9 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.report.text", test_report_text)
 	add(suite, "cover.report.json", test_report_json)
 	add(suite, "cover.report.exit-status", test_report_exit_status)
+	add(suite, "cover.report.trace-problem", test_report_trace_problem)
+	add(suite, "cover.branch.conditions", test_branch_conditions)
+	add(suite, "cover.branch.find", test_branch_find)
 	add(suite, "cover.trace.known-lines", test_trace_known)
 	add(suite, "cover.trace.no-breakpoints", test_trace_no_breakpoints)
 	add(suite, "cover.trace.crash-access", test_trace_crash_access)
@@ -33,6 +36,10 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.trace.time-limit-busy", test_trace_time_limit_busy)
 	add(suite, "cover.trace.cannot-start", test_trace_cannot_start)
 	add(suite, "cover.trace.bad-breakpoint", test_trace_bad_breakpoint)
+	add(suite, "cover.trace.undecoded", test_trace_undecoded)
+	add(suite, "cover.trace.stubs", test_trace_stubs)
+	add(suite, "cover.trace.child-stubs", test_trace_child_stubs)
+	add(suite, "cover.trace.unwind", test_trace_unwind)
 	add(suite, "cover.trace.faults", test_trace_faults)
 	add(suite, "cover.command.arguments", test_command_arguments)
 	add(suite, "cover.command.wrong-use", test_command_wrong_use)
@@ -158,24 +165,48 @@ test_report_collect :: proc(t: ^T) {
 	// but its trap did not, and line 8 is under a marker.
 	hit := []bool{true, false, false, false, false, true, false, true, false, true, true, true}
 	trap := []bool{false, false, false, false, false, false, false, false, true, false, false, false}
-	states := cover.line_states(table, chosen, points, {hit = hit, trap = trap})
-	a := []cover.Line_State{{1, true}, {2, false}, {4, false}, {6, false}, {8, false}, {9, true}, {10, false}}
-	b := []cover.Line_State{{1, true}, {3, true}}
-	expect(t, len(states) == 2 && slice.equal(states["src/a.odin"], a) && slice.equal(states["src/b.odin"], b), "states %v", states)
+	// The conditional jumps: 0x11 is in both runs of line 1 and jumps to the
+	// trap, so only its other way counts; 0x2A falls into the trap; 0x20 is
+	// on the excluded line 8, and 0x39 in a file that does not count.
+	both := cover.Ways{.Jumped, .Fell}
+	branches := []cover.Branch {
+		{rva = 0x11, length = 2, offset = 0x2E - 0x13, went = {.Fell}},
+		{rva = 0x16, length = 2, offset = 1, went = {.Jumped}},
+		{rva = 0x1A, length = 2, offset = -8, went = {.Fell}},
+		{rva = 0x1D, length = 2, offset = 1},
+		{rva = 0x20, length = 2, offset = 1},
+		{rva = 0x2A, length = 4, offset = 4},
+		{rva = 0x31, length = 2, offset = 1, went = both},
+		{rva = 0x39, length = 2, offset = 1, went = both},
+	}
+	states := cover.line_states(table, chosen, points, {hit = hit, trap = trap, branches = branches})
+	a := []cover.Line_State {
+		{1, true, {{0x11, {.Fell}, {.Fell}}}},
+		{2, false, {{0x16, both, {.Jumped}}}},
+		{4, false, {{0x1A, both, {.Fell}}}},
+		{6, false, {{0x1D, both, {}}}},
+		{8, false, {{0x20, both, {}}}},
+		{9, true, nil},
+		{10, false, {{0x2A, {.Jumped}, {}}}},
+	}
+	b := []cover.Line_State{{1, true, {{0x31, both, both}}}, {3, true, nil}}
+	expect(t, len(states) == 2 && same_states(states["src/a.odin"], a) && same_states(states["src/b.odin"], b), "states %v", states)
 
 	exclusions := make(map[string][]cover.Exclusion, context.temp_allocator)
 	exclusions["src/a.odin"] = {{8, 8}}
 	trace := cover.Trace{exit_code = 0, output = "pass x\n2 tests: 2 passed\n\n", crashed = true, crash = {0xC0000005, 0x7FF0_0000_0018, 0x18, true}}
 	report := cover.collect(states, exclusions, trace, table, chosen)
 	expect(t, report.lines == 8 && report.hit == 4 && report.excluded == 1 && len(report.files) == 2, "report %v", report)
+	expect(t, report.branches == 10 && report.branches_hit == 5, "branches: %d of %d", report.branches_hit, report.branches)
 	// 2, 4 and 6 are one range, with no line of code between them; 8 is excluded.
-	expect(t, report.files[0].path == "src/a.odin" && slice.equal(report.files[0].missed, []cover.Line_Range{{2, 6}, {10, 10}}), "a: %v", report.files[0])
-	expect(t, report.files[1].path == "src/b.odin" && len(report.files[1].missed) == 0, "b: %v", report.files[1])
+	missed_branches := []cover.Missed_Branch{{2, .Always_Jumped}, {4, .Never_Jumped}, {6, .Never_Reached}, {10, .Never_Reached}}
+	expect(t, report.files[0].path == "src/a.odin" && slice.equal(report.files[0].missed, []cover.Line_Range{{2, 6}, {10, 10}}) && slice.equal(report.files[0].missed_branches, missed_branches), "a: %v", report.files[0])
+	expect(t, report.files[1].path == "src/b.odin" && len(report.files[1].missed) == 0 && len(report.files[1].missed_branches) == 0, "b: %v", report.files[1])
 
 	// A range ends at an excluded line: with 9 not run as well, 6 and 10 are
 	// still two ranges around 8.
 	not_9 := make(map[string][]cover.Line_State, context.temp_allocator)
-	not_9["src/a.odin"] = {{1, true}, {2, false}, {4, false}, {6, false}, {8, false}, {9, false}, {10, false}}
+	not_9["src/a.odin"] = {{1, true, nil}, {2, false, nil}, {4, false, nil}, {6, false, nil}, {8, false, nil}, {9, false, nil}, {10, false, nil}}
 	across := cover.collect(not_9, exclusions, trace, table, chosen)
 	expect(t, slice.equal(across.files[0].missed, []cover.Line_Range{{2, 6}, {9, 10}}), "across 8: %v", across.files[0].missed)
 	expect(t, report.summary == "2 tests: 2 passed" && report.crash_at == "src/a.odin:4", "summary %q, crash at %q", report.summary, report.crash_at)
@@ -187,20 +218,63 @@ test_report_collect :: proc(t: ^T) {
 	trace.crash = {0xC0000005, 0x1234, 0, false}
 	report = cover.collect(states, exclusions, trace, table, chosen)
 	expect(t, report.crash_at == "0x1234", "crash at %q", report.crash_at)
+
+	// Owed branches: b's, which all ran, then a's, which did not. Its lines
+	// still count. With only changed lines, nothing is owed.
+	owed := cover.collect(states, exclusions, trace, table, chosen, {}, {"src/b.odin"})
+	expect(t, owed.branches == 8 && owed.owed_files == 1 && owed.owed_branches == 2 && owed.owed_branches_hit == 2 && owed.paid == 1 && owed.files[1].owed, "owed b: %v", owed)
+	owed = cover.collect(states, exclusions, trace, table, chosen, {}, {"src/a.odin"})
+	expect(t, owed.lines == 8 && owed.branches == 2 && owed.owed_branches == 8 && owed.owed_branches_hit == 3 && owed.paid == 0 && owed.files[0].owed, "owed a: %v", owed)
+	every := make([]bool, 12, context.temp_allocator)
+	slice.fill(every, true)
+	changed := cover.Changed{only = true, lines = make(map[string][]bool, context.temp_allocator)}
+	changed.lines["src/a.odin"], changed.lines["src/b.odin"] = every, every
+	owed = cover.collect(states, exclusions, trace, table, chosen, changed, {"src/a.odin"})
+	expect(t, owed.branches == 10 && owed.owed_files == 0 && !owed.files[0].owed, "changed: %v", owed)
 }
 
+// d owes branches and missed one; e and f took all theirs, f missing a line.
+@(private = "file")
+owing_report :: proc() -> cover.Report {
+	context.allocator = context.temp_allocator
+	return cover.Report {
+		files = slice.clone([]cover.File_Report {
+			{path = "src/d.odin", lines = 3, hit = 3, branches = 2, branches_hit = 1, missed_branches = slice.clone([]cover.Missed_Branch{{4, .Never_Jumped}}), owed = true},
+			{path = "src/e.odin", lines = 2, hit = 2, branches = 2, branches_hit = 2, owed = true},
+			{path = "src/f.odin", lines = 4, hit = 3, missed = slice.clone([]cover.Line_Range{{2, 2}}), branches = 2, branches_hit = 2, owed = true},
+		}),
+		lines = 9, hit = 8,
+		owed_files = 3, owed_branches = 6, owed_branches_hit = 5, paid = 2,
+		summary = "1 tests: 1 passed",
+	}
+}
+
+@(private = "file")
+same_states :: proc(got, want: []cover.Line_State) -> bool {
+	if len(got) != len(want) { return false }
+	for state, i in got {
+		if state.line != want[i].line || state.hit != want[i].hit || !slice.equal(state.jumps, want[i].jumps) { return false }
+	}
+	return true
+}
+
+
+// a misses lines and branches, b only branches, c only lines.
 @(private = "file")
 sample_report :: proc() -> cover.Report {
 	context.allocator = context.temp_allocator
 	a := slice.clone([]cover.Line_Range{{4, 6}, {9, 9}})
+	a_branches := slice.clone([]cover.Missed_Branch{{5, .Never_Jumped}, {7, .Never_Reached}})
+	b_branches := slice.clone([]cover.Missed_Branch{{2, .Always_Jumped}})
 	c := slice.clone([]cover.Line_Range{{2, 2}})
 	return cover.Report {
 		files = slice.clone([]cover.File_Report {
-			{path = "src/a.odin", lines = 10, hit = 7, missed = a},
-			{path = "src/b.odin", lines = 3, hit = 3, excluded = 2},
+			{path = "src/a.odin", lines = 10, hit = 7, missed = a, branches = 6, branches_hit = 3, missed_branches = a_branches},
+			{path = "src/b.odin", lines = 3, hit = 3, excluded = 2, branches = 2, branches_hit = 1, missed_branches = b_branches},
 			{path = "src/c \"quoted\", with a name long enough to be cut.odin", lines = 2, hit = 1, missed = c},
 		}),
 		lines = 15, hit = 11, excluded = 2,
+		branches = 8, branches_hit = 4,
 		summary = "3 tests: 3 passed, 0 failed, 0 skipped",
 	}
 }
@@ -219,19 +293,34 @@ written :: proc(report: cover.Report, budget: int, json: bool) -> string {
 @(private = "file")
 test_report_text :: proc(t: ^T) {
 	report := sample_report()
-	head := "cover: 11 of 15 lines (73.3%) in 3 files, 2 excluded\ntests: exit 0: 3 tests: 3 passed, 0 failed, 0 skipped\n"
-	whole := strings.concatenate({head, "src/a.odin: 3 of 10 missed: 4-6, 9\nsrc/c \"quoted\", with a name long enough to be cut.odin: 1 of 2 missed: 2\n"}, context.temp_allocator)
+	head := "cover: 11 of 15 lines (73.3%), 4 of 8 branches (50.0%) in 3 files, 2 excluded\ntests: exit 0: 3 tests: 3 passed, 0 failed, 0 skipped\n"
+	a := "src/a.odin: 3 of 10 missed: 4-6, 9; 3 of 6 branches missed: 5 never jumped, 7 never reached\n"
+	b := "src/b.odin: 1 of 2 branches missed: 2 always jumped\n"
+	c := "src/c \"quoted\", with a name long enough to be cut.odin: 1 of 2 missed: 2\n"
+	whole := strings.concatenate({head, a, b, c}, context.temp_allocator)
 	same(t, written(report, 0, false), whole)
 	same(t, written(report, len(whole), false), whole)
 	// Short of the whole: files go, and the line that counts them fits.
-	a := "src/a.odin: 3 of 10 missed: 4-6, 9\n"
-	one_more := "... 1 more files with missed lines (--budget 0 shows them all)\n"
-	budget := len(head) + len(a) + len(one_more)
-	same(t, written(report, budget, false), strings.concatenate({head, a, one_more}, context.temp_allocator))
-	none := strings.concatenate({head, "... 2 more files with missed lines (--budget 0 shows them all)\n"}, context.temp_allocator)
+	two_more := "... 2 more files with missed lines or branches (--budget 0 shows them all)\n"
+	budget := len(head) + len(a) + len(two_more)
+	same(t, written(report, budget, false), strings.concatenate({head, a, two_more}, context.temp_allocator))
+	none := strings.concatenate({head, "... 3 more files with missed lines or branches (--budget 0 shows them all)\n"}, context.temp_allocator)
 	same(t, written(report, budget - 1, false), none)
 	// The head is always whole.
 	same(t, written(report, 1, false), none)
+
+	report.branches, report.branches_hit = 0, 0
+	report.files = report.files[2:]
+	same(t, written(report, 0, false), strings.concatenate({"cover: 11 of 15 lines (73.3%), no branches in 1 files, 2 excluded\ntests: exit 0: 3 tests: 3 passed, 0 failed, 0 skipped\n", c}, context.temp_allocator))
+
+	owing := strings.concatenate({
+		"cover: 8 of 9 lines (88.8%), no branches in 3 files, 0 excluded\ntests: exit 0: 1 tests: 1 passed\n",
+		"owed: 5 of 6 branches of 3 files ran (BRANCHES_OWED)\n",
+		"src/d.odin: 1 of 2 branches missed: 4 never jumped (branches owed)\n",
+		"src/e.odin: every branch ran: take it off BRANCHES_OWED\n",
+		"src/f.odin: 1 of 4 missed: 2; every branch ran: take it off BRANCHES_OWED\n",
+	}, context.temp_allocator)
+	same(t, written(owing_report(), 0, false), owing)
 
 	report.timed_out = true
 	report.crashed, report.crash_code, report.crash_at = true, 0x80000003, "src/a.odin:4"
@@ -243,36 +332,393 @@ test_report_text :: proc(t: ^T) {
 @(private = "file")
 test_report_json :: proc(t: ^T) {
 	report := sample_report()
-	head := `{"changed":false,"lines":15,"hit":11,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0},"tests":{"exit":0,"timed_out":false,"summary":"3 tests: 3 passed, 0 failed, 0 skipped"},"crash":null,"missed":[`
-	a := `{"file":"src/a.odin","gated":true,"lines":10,"hit":7,"missed":[[4,6],[9,9]]}`
-	c := `{"file":"src/c \"quoted\", with a name long enough to be cut.odin","gated":true,"lines":2,"hit":1,"missed":[[2,2]]}`
-	whole := strings.concatenate({head, a, ",", c, `],"omitted":{"files":0}}`, "\n"}, context.temp_allocator)
+	head := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"owed":{"files":0,"branches":0,"branches_hit":0,"paid":0},"tests":{"exit":0,"timed_out":false,"summary":"3 tests: 3 passed, 0 failed, 0 skipped"},"crash":null,"missed":[`
+	a := `{"file":"src/a.odin","gated":true,"owed":false,"lines":10,"hit":7,"branches":6,"branches_hit":3,"missed":[[4,6],[9,9]],"missed_branches":[[5,"never jumped"],[7,"never reached"]]}`
+	b := `{"file":"src/b.odin","gated":true,"owed":false,"lines":3,"hit":3,"branches":2,"branches_hit":1,"missed":[],"missed_branches":[[2,"always jumped"]]}`
+	c := `{"file":"src/c \"quoted\", with a name long enough to be cut.odin","gated":true,"owed":false,"lines":2,"hit":1,"branches":0,"branches_hit":0,"missed":[[2,2]],"missed_branches":[]}`
+	whole := strings.concatenate({head, a, ",", b, ",", c, `],"omitted":{"files":0}}`, "\n"}, context.temp_allocator)
 	same(t, written(report, 0, true), whole)
 	same(t, written(report, len(whole), true), whole)
-	same(t, written(report, len(whole) - 1, true),strings.concatenate({head, a, `],"omitted":{"files":1}}`, "\n"}, context.temp_allocator))
+	same(t, written(report, len(whole) - 1, true), strings.concatenate({head, a, ",", b, `],"omitted":{"files":1}}`, "\n"}, context.temp_allocator))
+
+	owing := strings.concatenate({
+		`{"changed":false,"lines":9,"hit":8,"branches":0,"branches_hit":0,"excluded":0,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},`,
+		`"owed":{"files":3,"branches":6,"branches_hit":5,"paid":2},"tests":{"exit":0,"timed_out":false,"summary":"1 tests: 1 passed"},"crash":null,"missed":[`,
+		`{"file":"src/d.odin","gated":true,"owed":true,"lines":3,"hit":3,"branches":2,"branches_hit":1,"missed":[],"missed_branches":[[4,"never jumped"]]},`,
+		`{"file":"src/e.odin","gated":true,"owed":true,"lines":2,"hit":2,"branches":2,"branches_hit":2,"missed":[],"missed_branches":[]},`,
+		`{"file":"src/f.odin","gated":true,"owed":true,"lines":4,"hit":3,"branches":2,"branches_hit":2,"missed":[[2,2]],"missed_branches":[]}`,
+		`],"omitted":{"files":0}}`, "\n",
+	}, context.temp_allocator)
+	same(t, written(owing_report(), 0, true), owing)
 
 	report.crashed, report.crash_code, report.crash_at = true, 0xC0000005, "0x12"
 	report.summary = "tab\there\x01"
 	report.exit_code = 0xC0000005
 	got := written(report, 1, true)
-	want := `{"changed":false,"lines":15,"hit":11,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":2}}` + "\n"
+	want := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"owed":{"files":0,"branches":0,"branches_hit":0,"paid":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":3}}` + "\n"
 	same(t, got, want)
 }
 
 @(private = "file")
 test_report_exit_status :: proc(t: ^T) {
-	report := cover.Report{lines = 3, hit = 3}
-	expect(t, cover.exit_status(report) == 0, "every line ran and the tests passed")
+	report := cover.Report{lines = 3, hit = 3, branches = 2, branches_hit = 2}
+	expect(t, cover.exit_status(report) == 0, "every line and branch ran and the tests passed")
+	owing := cover.Report{lines = 3, hit = 3, owed_files = 1, owed_branches = 2, owed_branches_hit = 1}
+	expect(t, cover.exit_status(owing) == 0, "an owed branch that did not run fails")
 	cases := [?]cover.Report {
 		{lines = 3, hit = 2},
+		{lines = 3, hit = 3, branches = 2, branches_hit = 1},
 		{lines = 3, hit = 3, exit_code = 1},
 		{lines = 3, hit = 3, timed_out = true},
 		{lines = 3, hit = 3, crashed = true},
 		{lines = 0, hit = 0},
+		{lines = 3, hit = 3, owed_files = 1, owed_branches = 2, owed_branches_hit = 2, paid = 1},
 	}
 	for c in cases {
 		expect(t, cover.exit_status(c) == 1, "%v exits with 0", c)
 	}
+}
+
+// Code our decoder cannot read is named by its line; other errors by their text.
+@(private = "file")
+test_report_trace_problem :: proc(t: ^T) {
+	table, chosen := report_table()
+	same(t, cover.trace_problem(.Cannot_Resume, {}, table, chosen), cover.TRACE_ERROR_TEXT[.Cannot_Resume])
+	want := "the counted code holds bytes our decoder does not read as whole instructions, at src/a.odin:6 (rva 0x1D)"
+	same(t, cover.trace_problem(.Cannot_Decode, {undecoded = 0x1D}, table, chosen), want)
+}
+
+// Each condition of Jcc (SDM vol. 2, B.1.4.7) under every value of the five
+// status flags it reads, against what this processor's Jcc does: PUSH imm32
+// of the flags, POPF, MOV EAX, 1, the Jcc over MOV EAX, 0, RET.
+@(private = "file")
+test_branch_conditions :: proc(t: ^T) {
+	if ODIN_ARCH != .amd64 {
+		skip(t, "the conditions are checked against an x64 processor")
+		return
+	}
+	BITS :: [5]u32{1 << 0, 1 << 2, 1 << 6, 1 << 7, 1 << 11} // CF, PF, ZF, SF, OF
+	checked := 0
+	for condition in u8(0) ..< 16 {
+		for combination in u32(0) ..< 32 {
+			flags: u32 = 0x202 // IF and the bit that is always 1
+			for bit, i in BITS {
+				if combination & (1 << uint(i)) != 0 { flags |= bit }
+			}
+			code := []byte{0x68, u8(flags), u8(flags >> 8), 0, 0, 0x9D, 0xB8, 1, 0, 0, 0, 0x70 | condition, 5, 0xB8, 0, 0, 0, 0, 0xC3}
+			jumped, ran := call_returning_u32(code)
+			if !expect(t, ran, "the code did not run") { return }
+			expect(t, cover.jumps(condition, u64(flags)) == (jumped == 1), "condition %X with flags %X: the processor jumps %v", condition, flags, jumped == 1)
+			checked += 1
+		}
+	}
+	expect(t, checked == 16 * 32, "%d cases", checked)
+}
+
+// The jumps of runs read from code, the landings of their ways that no other
+// instruction goes to, and runs that are not whole instructions.
+@(private = "file")
+test_branch_find :: proc(t: ^T) {
+	code := []byte {
+		// 0x100, one procedure: JE +3; ADD EAX, 1; JNE +6; CALL +0; RET; JMP -15
+		// (to 0x100); RET. Only the JE goes to 0x102, and the ADD falls into
+		// 0x105, where the JE also goes; only the JNE goes to 0x107 and 0x10D.
+		0x74, 0x03, 0x83, 0xC0, 0x01, 0x75, 0x06, 0xE8, 0x00, 0x00, 0x00, 0x00, 0xC3, 0xEB, 0xF1, 0xC3,
+		// 0x110, with a jump to an address it reads: JE +2; JMP RAX; RET; RET.
+		0x74, 0x02, 0xFF, 0xE0, 0xC3, 0xC3,
+		// 0x116: JE +0, both ways to one place; JE +127, beyond the code, and
+		// on into the next procedure.
+		0x74, 0x00, 0x74, 0x7F,
+		// 0x11A, which ends in PUSH CS, not in 64-bit mode: JE +1; RET.
+		0x74, 0x01, 0xC3, 0x0E,
+		// 0x11E, what moves with a jump: MOV EAX, [RIP + 0x10]; JE +11 (to
+		// 0x131), with the MOV before it; CALL RAX; JNE -24 (to 0x112, in the
+		// procedure with JMP RAX), which a CALL leads into, with the MOV after
+		// it, MOV EAX, [RIP + 8]; INT3; JE rel32 -71 (to 0xF0, before the
+		// code), long enough alone; RET. The JE at 0x100 moves with the ADD
+		// after it, which only it leads into.
+		0x8B, 0x05, 0x10, 0x00, 0x00, 0x00, 0x74, 0x0B, 0xFF, 0xD0, 0x75, 0xE8,
+		0x8B, 0x05, 0x08, 0x00, 0x00, 0x00, 0xCC, 0x0F, 0x84, 0xB9, 0xFF, 0xFF, 0xFF, 0xC3,
+	}
+	points := []cover.Breakpoint{{0x100, 0x10}, {0x110, 6}, {0x116, 4}, {0x11A, 3}, {0x11E, 0x1A}}
+	procedures := []pdb.Range{{0x100, 0x10}, {0x110, 6}, {0x116, 4}, {0x11A, 4}, {0x11E, 0x1A}}
+	found, landings, bad, whole := cover.find_branches(points, procedures, code, 0x100, context.temp_allocator)
+	want := []cover.Branch {
+		{rva = 0x100, length = 2, condition = 4, offset = 3, alone = {.Fell}, moving = {0x100, 0x105}},
+		{rva = 0x105, length = 2, condition = 5, offset = 6, alone = {.Jumped, .Fell}},
+		{rva = 0x110, length = 2, condition = 4, offset = 2},
+		{rva = 0x116, length = 2, condition = 4, offset = 0},
+		{rva = 0x118, length = 2, condition = 4, offset = 127},
+		{rva = 0x11A, length = 2, condition = 4, offset = 1},
+		{rva = 0x124, length = 2, condition = 4, offset = 0x0B, alone = {.Fell}, moving = {0x11E, 0x126}},
+		{rva = 0x128, length = 2, condition = 5, offset = -0x18, alone = {.Fell}, moving = {0x128, 0x130}},
+		{rva = 0x131, length = 6, condition = 4, offset = -0x47, alone = {.Fell}, moving = {0x131, 0x137}},
+	}
+	expect(t, whole && bad == 0 && slice.equal(found, want), "%v %X %v", found, bad, whole)
+	want_landings := []cover.Landing{{0x102, 0, .Fell}, {0x107, 1, .Fell}, {0x10D, 1, .Jumped}, {0x126, 6, .Fell}, {0x12A, 7, .Fell}, {0x137, 8, .Fell}}
+	expect(t, slice.equal(landings, want_landings), "%v", landings)
+	index, at := cover.landing_at(landings, 0x107)
+	_, at_jump := cover.landing_at(landings, 0x105)
+	expect(t, at && index == 1 && !at_jump, "%d %v %v", index, at, at_jump)
+
+	// Without the procedures, no way has a landing.
+	found, landings, _, _ = cover.find_branches(points, nil, code, 0x100, context.temp_allocator)
+	expect(t, len(found) == 9 && found[1].alone == {} && found[6].moving == {} && found[8].moving == {0x131, 0x137} && len(landings) == 0, "%v %v", found, landings)
+
+	// The MOV after a JE is also the only way into a JNE: it moves with the JE,
+	// and the JNE, which cannot reach back past it, does not move. 0x200: JE +9
+	// (to 0x20B); MOV EAX, [RIP + 0]; JNE +1 (to 0x20B); RET; RET.
+	{
+		shared := []byte{0x74, 0x09, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00, 0x75, 0x01, 0xC3, 0xC3}
+		got, _, _, _ := cover.find_branches({{0x200, 0xC}}, {{0x200, 0xC}}, shared, 0x200, context.temp_allocator)
+		expect(t, len(got) == 2 && got[0].moving == {0x200, 0x208} && got[1].moving == {}, "%v", got)
+	}
+
+	// The jumps the compiler adds on its own: before a jump table, and after a
+	// shift by CL. Each case is one run at 0x300 + from, its last jump the one
+	// asked about; with whole, all of code is a procedure read whole.
+	Guard :: struct {
+		code:  string,
+		run:   u32, // its length; 0 for the rest of code
+		from:  u32,
+		whole: bool,
+		guard: bool,
+	}
+	guards := []Guard {
+		// JA; LEA RCX, [RIP + 0]; ADD RAX, RCX; JMP RAX
+		{code = "77 0C 48 8D 0D 00 00 00 00 48 01 C8 FF E0", guard = true},
+		// JA; LEA RAX, [RAX + RCX]; JMP RAX: no table loaded RIP-relative
+		{code = "77 06 48 8D 04 08 FF E0", guard = false},
+		// JAE; JMP RCX, with no table loaded
+		{code = "73 02 FF E1", guard = false},
+		// JBE, not a bound
+		{code = "76 09 48 8D 0D 00 00 00 00 FF E1", guard = false},
+		// JA; JMP +0; JMP RCX: a jump on the way
+		{code = "77 04 EB 00 FF E1", guard = false},
+		// JA at the end of the code
+		{code = "77 00", guard = false},
+		// JA; seven NOPs: no table jump within reach
+		{code = "77 07 90 90 90 90 90 90 90", guard = false},
+		// JA; a VEX instruction the decoder does not read, past the run
+		{code = "77 00 C5 F8 77", run = 2, guard = false}, // VZEROUPPER
+		// What Odin gives for `{way}`: MOV CL, [RSP + 0x1A4]; MOV [RSP + 0x75], CL;
+		// MOV AL, 1; SHL AL, CL; MOV CL, [RSP + 0x75]; XOR EDX, EDX;
+		// MOV [RSP + 0x76], DL; CMP CL, 8; MOV [RSP + 0x77], AL; JB. The count is
+		// stored in its slot and loaded from there again.
+		{code = "8A 8C 24 A4 01 00 00 88 4C 24 75 B0 01 D2 E0 8A 4C 24 75 31 D2 88 54 24 76 80 F9 08 88 44 24 77 72 00", guard = true},
+		// and for a `{way}` whose count is loaded and loaded again, past an
+		// IMUL, an ADD and a store to another slot: MOV CL, [RSP + 0xA5];
+		// IMUL RDX, RDX, 0x1C; ADD RAX, RDX; MOV [RSP + 0x98], RAX; MOV AL, 1;
+		// SHL AL, CL; MOV CL, [RSP + 0xA5]; XOR EDX, EDX; MOV [RSP + 0xA6], DL;
+		// CMP CL, 8; MOV [RSP + 0xA7], AL; JB
+		{code = "8A 8C 24 A5 00 00 00 48 6B D2 1C 48 01 D0 48 89 84 24 98 00 00 00 B0 01 D2 E0 8A 8C 24 A5 00 00 00 31 D2 88 94 24 A6 00 00 00 80 F9 08 88 84 24 A7 00 00 00 72 00", guard = true},
+		// and for `x >> n` with n a number: MOV [RSP + 0x80], RCX; SHR AL, CL;
+		// MOV RCX, [RSP + 0x80]; XOR EDX, EDX; MOV [RSP + 0x8E], DL; CMP RCX, 8;
+		// MOV [RSP + 0x8F], AL; JB
+		{code = "48 89 8C 24 80 00 00 00 D2 E8 48 8B 8C 24 80 00 00 00 31 D2 88 94 24 8E 00 00 00 48 83 F9 08 88 84 24 8F 00 00 00 72 00", guard = true},
+		// A count loaded from [RBP - 0x10] (MOV ECX), then CMP DL, AL; IMUL EDX,
+		// EDX, 0x1C; MOV EDX, 1; MOV R9B, 3; MOV EDX, EAX; SHL EAX, CL;
+		// XOR R9D, R9D; stores just below and above the slot; MOV EDX, EAX; and
+		// loaded again for CMP ECX, 32
+		{code = "8B 4D F0 38 C2 69 D2 1C 00 00 00 BA 01 00 00 00 41 B1 03 89 C2 D3 E0 45 31 C9 88 55 EF 89 55 F4 8B D0 8B 4D F0 83 F9 20 72 00", guard = true},
+		// A user's `c < 32` after `x := a << b` on one line: the count came from
+		// [RBP - 0xC], the CMP reads [RBP - 0x10]
+		{code = "8B 4D F4 D3 E0 89 45 F8 8B 4D F0 83 F9 20 73 00", guard = false},
+		// MOV ECX, EDX (8B and 89) between the shift and the CMP
+		{code = "D3 E0 8B CA 83 F9 20 72 00", guard = false},
+		{code = "D3 E0 89 D1 83 F9 20 72 00", guard = false},
+		// MOV CH, [RSP + 0x75]: not CL
+		{code = "88 4C 24 75 D2 E0 8A 6C 24 75 80 F9 08 72 00", guard = false},
+		// XOR ECX, ECX; and XOR R9D, ECX, which does not zero
+		{code = "D3 E0 31 C9 83 F9 20 72 00", guard = false},
+		{code = "D3 E0 41 31 C9 83 F9 20 72 00", guard = false},
+		// CL loaded again twice
+		{code = "88 4C 24 75 D2 E0 8A 4C 24 75 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		// a byte loaded again where the CMP reads ECX
+		{code = "88 4C 24 75 D3 E0 8A 4C 24 75 83 F9 20 72 00", guard = false},
+		// loaded again with no slot before the shift
+		{code = "D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		// stores between the shift and the load, to the slot, through RAX,
+		// through RBP, to [RSP + 0x70] and [RSP + 0x7A] (these two do not touch it)
+		{code = "88 4C 24 75 D2 E0 88 54 24 75 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 D2 E0 89 10 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 D2 E0 88 55 75 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 D2 E0 88 54 24 70 88 54 24 7A 8A 4C 24 75 80 F9 08 72 00", guard = true},
+		// between the store of the count and the shift: a store to the slot, of
+		// R9B to it, through [RAX], [R12 + 0x70], [RAX + 0x10],
+		// [RSP + RAX + 0x70] and [RSP + R12 + 0x70]; a NOP; MOV CL, 3
+		{code = "88 4C 24 75 88 54 24 75 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 44 88 4C 24 75 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 88 10 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 41 88 54 24 70 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 88 50 10 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 88 54 04 70 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 42 88 54 24 70 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 90 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		{code = "88 4C 24 75 B1 03 D2 E0 8A 4C 24 75 80 F9 08 72 00", guard = false},
+		// What Odin gives for `way in branch.watch` in a loop over ways: the
+		// line before ends in MOV CL, [RSP + RAX + 0x160]; MOV [RSP + 0x55], CL;
+		// the line's run is MOV AL, 1; SHL AL, CL; MOV CL, [RSP + 0x55]; ...; JB.
+		// The count is found before the run in a procedure read whole.
+		{code = "8A 8C 04 60 01 00 00 88 4C 24 55 B0 01 D2 E0 8A 4C 24 55 31 D2 88 54 24 56 80 F9 08 88 44 24 57 72 00 C3", from = 11, whole = true, guard = true},
+		// and not when a JE leads into the run's first instruction too, before
+		// the run or in it
+		{code = "74 04 88 4C 24 55 B0 01 D2 E0 8A 4C 24 55 80 F9 08 72 00 C3", from = 6, whole = true, guard = false},
+		{code = "74 04 88 4C 24 55 B0 01 D2 E0 8A 4C 24 55 80 F9 08 72 00 C3", whole = true, guard = false},
+		// nor when the procedure is not read whole
+		{code = "8A 8C 04 60 01 00 00 88 4C 24 55 B0 01 D2 E0 8A 4C 24 55 80 F9 08 72 00 C3", from = 11, guard = false},
+		// SHL AX, CL; CMP CL, 16; MOV DX, AX; JB
+		{code = "66 D3 E0 80 F9 10 66 89 C2 72 00", guard = true},
+		// SHL RAX, CL; XOR EAX, EAX; CMP RCX, 64; JAE
+		{code = "48 D3 E0 33 C0 48 83 F9 40 73 00", guard = true},
+		// SAR EAX, CL; CMP ECX, 32; JAE
+		{code = "D3 F8 83 F9 20 73 00", guard = true},
+		// CMP CL, 8; JB, with no shift before
+		{code = "80 F9 08 72 00", guard = false},
+		// SHL EAX, CL; CMP CL, 32; ADD EAX, ECX; JB: the flags are not the CMP's
+		{code = "D3 E0 80 F9 20 01 C8 72 00", guard = false},
+		// SHL EAX, CL; CMP DL, 32; JB
+		{code = "D3 E0 80 FA 20 72 00", guard = false},
+		// SHL EAX, CL; CMP CL, 32; JE
+		{code = "D3 E0 80 F9 20 74 00", guard = false},
+		// SHL EAX, CL; CMP R9B, 32; JB, and CMP R9, 32: R9, not RCX
+		{code = "D3 E0 41 80 F9 20 72 00", guard = false},
+		{code = "D3 E0 49 83 F9 20 72 00", guard = false},
+		// SHL EAX, CL; CMP CL, 8; JB: a user's `n < 8`, not the width
+		{code = "D3 E0 80 F9 08 72 00", guard = false},
+		// SHL AL, CL; INC ECX; CMP ECX, 8; JB: a loop's counter
+		{code = "D2 E0 FF C1 83 F9 08 72 00", guard = false},
+		// ROL AL, CL; CMP CL, 8; JB: a rotation has no guard
+		{code = "D2 C0 80 F9 08 72 00", guard = false},
+		// SHL AL, CL; XOR EDX, ECX; CMP CL, 8; JB: not a zero
+		{code = "D2 E0 31 CA 80 F9 08 72 00", guard = false},
+		// SHL AL, CL; XOR [RAX], EDX; CMP CL, 8; JB
+		{code = "D2 E0 31 10 80 F9 08 72 00", guard = false},
+		// SHL AL, CL; NOP; CMP CL, 8; JB
+		{code = "D2 E0 90 80 F9 08 72 00", guard = false},
+	}
+	for c in guards {
+		bytes, _, _ := parse_hex(c.code, context.temp_allocator)
+		run := c.run if c.run != 0 else u32(len(bytes)) - c.from
+		read_whole := []pdb.Range{{0x300, u32(len(bytes))}} if c.whole else nil
+		got, _, _, read := cover.find_branches({{0x300 + c.from, run}}, read_whole, bytes, 0x300, context.temp_allocator)
+		expect(t, read && len(got) > 0 && got[len(got) - 1].guard == c.guard, "%s: %v", c.code, got)
+	}
+	guard := cover.jump_state(cover.Branch{rva = 0x300, length = 2, guard = true}, nil, {})
+	expect(t, guard.counts == {}, "%v", guard)
+
+	// A run that ends inside the JNE, and one that cannot be read.
+	_, _, bad, whole = cover.find_branches({{0x100, 6}}, nil, code, 0x100, context.temp_allocator)
+	expect(t, !whole && bad == 0x105, "%X %v", bad, whole)
+	_, _, bad, whole = cover.find_branches({{0x100, 2}, {0x11D, 1}}, nil, code, 0x100, context.temp_allocator)
+	expect(t, !whole && bad == 0x11D, "%X %v", bad, whole)
+
+	// A run's branches by rva.
+	found, _, _, _ = cover.find_branches({{0x100, 0x10}}, nil, code, 0x100, context.temp_allocator)
+	expect(t, len(cover.branches_in(found, 0x101, 4)) == 0 && len(cover.branches_in(found, 0x100, 6)) == 2 && cover.branches_in(found, 0x105, 1)[0].rva == 0x105, "%v", found)
+
+	test_branch_move(t, code, want)
+
+	// The procedures holding points, each once.
+	ranges := []pdb.Range{{0x80, 0x10}, {0x100, 0x10}, {0x100, 0x10}, {0x104, 2}, {0x110, 6}, {0x200, 4}}
+	held := cover.procedures_of(ranges, {{0x104, 1}, {0x112, 2}})
+	expect(t, slice.equal(held, []pdb.Range{{0x100, 0x10}, {0x104, 2}, {0x110, 6}}), "%v", held)
+	// Points past the last range.
+	held = cover.procedures_of(ranges[:2], {{0x104, 1}, {0x300, 1}})
+	expect(t, slice.equal(held, []pdb.Range{{0x100, 0x10}}), "%v", held)
+}
+
+// The jumps of test_branch_find's code at 0x11E moved into stubs at 0x1000:
+// the JE at 0x124 with the MOV before it, whose [rip + 0x10] still names
+// 0x134; the JNE at 0x128 with the MOV after it, whose [rip + 8] still names
+// 0x138; the JE rel32 at 0x131 alone. The JNE at 0x105 cannot move, and the
+// JE at 0x100 watches no way. In their place go JMPs to their copies, and
+// INT3s.
+@(private = "file")
+test_branch_move :: proc(t: ^T, code: []byte, found: []cover.Branch) {
+	branches := slice.clone(found, context.temp_allocator)
+	branches[1].watch = {.Jumped}
+	branches[6].watch = {.Jumped}
+	branches[7].watch = {.Jumped}
+	branches[8].watch = {.Jumped, .Fell} // as if 0x137 had another way in
+	expect(t, cover.stubs_size(branches) == 60, "%d bytes of stubs", cover.stubs_size(branches))
+	moves, stubs, moved, ok := cover.move_branches(branches, code, 0x100, 0x1000, context.temp_allocator)
+	want_moves := []cover.Move {
+		{branch = 6, from = 0x11E, at = 0x1000, ways = {.Jumped = 0x1011, .Fell = 0x100C}, jump = {0xE9, 0xDD, 0x0E, 0x00, 0x00}},
+		{branch = 7, from = 0x128, at = 0x1016, ways = {.Jumped = 0x1027, .Fell = 0x101C}, jump = {0xE9, 0xE9, 0x0E, 0x00, 0x00}},
+		{branch = 8, from = 0x131, at = 0x102C, ways = {.Jumped = 0x1037, .Fell = 0x1032}, jump = {0xE9, 0xF6, 0x0E, 0x00, 0x00}},
+	}
+	want_stubs := []byte {
+		0x8B, 0x05, 0x2E, 0xF1, 0xFF, 0xFF, // 0x1000: mov eax, [rip - 0xED2], 0x134
+		0x0F, 0x84, 0x05, 0x00, 0x00, 0x00, // je 0x1011
+		0xE9, 0x15, 0xF1, 0xFF, 0xFF, // 0x100C: jmp 0x126, where it falls
+		0xE9, 0x1B, 0xF1, 0xFF, 0xFF, // 0x1011: jmp 0x131, its target
+		0x0F, 0x85, 0x0B, 0x00, 0x00, 0x00, // 0x1016: jne 0x1027
+		0x8B, 0x05, 0x16, 0xF1, 0xFF, 0xFF, // 0x101C: mov eax, [rip - 0xEEA], 0x138
+		0xE9, 0x09, 0xF1, 0xFF, 0xFF, // jmp 0x130, after that MOV
+		0xE9, 0xE6, 0xF0, 0xFF, 0xFF, // 0x1027: jmp 0x112
+		0x0F, 0x84, 0x05, 0x00, 0x00, 0x00, // 0x102C: je 0x1037
+		0xE9, 0x00, 0xF1, 0xFF, 0xFF, // 0x1032: jmp 0x137
+		0xE9, 0xB4, 0xF0, 0xFF, 0xFF, // 0x1037: jmp 0xF0
+	}
+	expect(t, ok && slice.equal(moves, want_moves), "%v %v", moves, ok)
+	// In the order of the stubs: the JMP of a way that falls comes before the JMP of the one that jumps.
+	want_moved := []cover.Landing{{0x1011, 6, .Jumped}, {0x1027, 7, .Jumped}, {0x1032, 8, .Fell}, {0x1037, 8, .Jumped}}
+	expect(t, slice.equal(moved, want_moved), "landings %v", moved)
+	expect(t, slice.equal(stubs, want_stubs), "stubs % X", stubs)
+
+	patched := slice.clone(code, context.temp_allocator)
+	cover.patch_moves(moves, branches, patched, 0x100)
+	want_patched := slice.clone(code, context.temp_allocator)
+	copy(want_patched[0x1E:], []byte{0xE9, 0xDD, 0x0E, 0x00, 0x00, 0xCC, 0xCC, 0xCC})
+	copy(want_patched[0x28:], []byte{0xE9, 0xE9, 0x0E, 0x00, 0x00, 0xCC, 0xCC, 0xCC})
+	copy(want_patched[0x31:], []byte{0xE9, 0xF6, 0x0E, 0x00, 0x00, 0xCC})
+	expect(t, slice.equal(patched, want_patched), "patched % X", patched[0x1E:])
+
+	// What goes back in the image for the move of jump 6 (0x11E to 0x126:
+	// the load at 0x11E, the JE at 0x124) after a fault in its stubs: its
+	// bytes as they were, with an INT3 at the run not reached (0x11E, not at
+	// 0x124's, reached), at the landing whose way has not gone (0x120, not at
+	// 0x11F's, gone), and at the jump while its watched way has not gone.
+	points := []cover.Breakpoint{{0x11E, 6}, {0x124, 2}}
+	hit := []bool{false, true}
+	landings := []cover.Landing{{0x11F, 7, .Jumped}, {0x120, 8, .Fell}}
+	branches[7].went = {.Jumped}
+	back := cover.put_back(moves[0], branches, points, hit, landings, code, 0x100, context.temp_allocator)
+	want_back := slice.clone(code[0x1E:0x26], context.temp_allocator)
+	want_back[0], want_back[2], want_back[6] = 0xCC, 0xCC, 0xCC
+	expect(t, slice.equal(back, want_back), "put back % X, not % X", back, want_back)
+	branches[6].went = {.Jumped}
+	back = cover.put_back(moves[0], branches, points, hit, landings, code, 0x100, context.temp_allocator)
+	want_back[6] = code[0x24]
+	expect(t, slice.equal(back, want_back), "put back % X, not % X", back, want_back)
+	expect(t, cover.move_holding(moves, 0x1016) == 1 && cover.move_holding(moves, 0x1015) == 0 && cover.move_holding(moves, 0x1040) == 2, "moves holding")
+
+	// Where the copies are, and what the stubs stand for.
+	To :: struct {
+		rva, copy_rva: u32,
+		moved:         bool,
+	}
+	tos := []To{{0x11E, 0x1000, true}, {0x124, 0x1006, true}, {0x128, 0x1016, true}, {0x12A, 0x101C, true}, {0x131, 0x102C, true}, {0x126, 0, false}, {0x130, 0, false}, {0x100, 0, false}}
+	for c in tos {
+		copy_rva, moved := cover.to_stubs(moves, branches, c.rva)
+		expect(t, copy_rva == c.copy_rva && moved == c.moved, "to_stubs %X: %X %v", c.rva, copy_rva, moved)
+	}
+	froms := [][2]u32{{0x1000, 0x11E}, {0x1006, 0x124}, {0x100C, 0x100C}, {0x1011, 0x1011}, {0x1016, 0x128}, {0x101C, 0x12A}, {0x1022, 0x1022}, {0x1037, 0x1037}}
+	for c in froms {
+		expect(t, cover.from_stubs(moves, branches, c[0]) == c[1], "from_stubs %X: %X", c[0], cover.from_stubs(moves, branches, c[0]))
+	}
+	// Stubs too far away for a rel32.
+	moves, stubs, moved, ok = cover.move_branches(branches, code, 0x100, 0x9000_0000, context.temp_allocator)
+	expect(t, !ok && moves == nil && stubs == nil && moved == nil, "%v %v", moves, ok)
+
+	// The first free place above the image, at 64 KiB, within reach.
+	base: u64 = 0x1_4000_0000
+	regions := []cover.Region{{base, 0x8000, false}, {base + 0x8000, 0x4000, true}, {base + 0xC000, 0x14000, true}}
+	expect(t, cover.pick_place(regions, base, 48) == 0x10000, "%X", cover.pick_place(regions, base, 48))
+	expect(t, cover.pick_place(regions[:2], base, 48) == 0, "%X", cover.pick_place(regions[:2], base, 48))
+	far := []cover.Region{{base + cover.STUBS_REACH, 0x10_0000, true}}
+	expect(t, cover.pick_place(far, base, 48) == 0, "%X", cover.pick_place(far, base, 48))
 }
 
 @(private = "file")
@@ -321,11 +767,21 @@ known :: proc(t: ^T) -> (k: Known, ok: bool) {
 	return k, expect(t, len(k.points) > 0, "%s has no lines in its PDB", k.path)
 }
 
-// The 1-based line whose comment is mark.
+// A line's mark and how its jumps went, from its comment "// MARK" or
+// "// MARK, jumps HOW"; "" for a line with no such comment.
+@(private = "file")
+mark_of :: proc(text: string) -> (mark, jumps: string) {
+	at := strings.last_index(text, "// ")
+	if at < 0 { return }
+	mark, _, jumps = strings.partition(text[at + 3:], ", jumps ")
+	return
+}
+
+// The 1-based line whose mark is mark.
 @(private = "file")
 marked :: proc(k: Known, mark: string) -> int {
 	for text, i in k.source {
-		if strings.has_suffix(text, mark) { return i + 1 }
+		if m, _ := mark_of(text); m == mark { return i + 1 }
 	}
 	return 0
 }
@@ -336,12 +792,38 @@ run_known :: proc(t: ^T, k: Known, mode: string, points: []cover.Breakpoint, tim
 	append(&command, k.exe)
 	if mode != "" { append(&command, mode) }
 	err: cover.Trace_Error
-	result, err = cover.trace(command[:], points, timeout_ms, context.temp_allocator)
+	result, err = cover.trace(command[:], points, cover.procedures_of(k.table.ranges, points), timeout_ms, context.temp_allocator)
 	return result, expect(t, err == .None, "%s %s: %s", k.exe, mode, cover.TRACE_ERROR_TEXT[err])
+}
+
+// How a line's jumps went, as its mark says it: "both ways", "never", "one
+// way", or "over a trap"; "" when it has none.
+@(private = "file")
+jumps_went :: proc(jumps: []cover.Jump_State) -> string {
+	both := cover.Ways{.Jumped, .Fell}
+	how := ""
+	for jump in jumps {
+		this: string
+		switch {
+		case jump.ran == {}:
+			this = "never"
+		case jump.counts != both && jump.ran == jump.counts:
+			this = "over a trap"
+		case jump.ran == both:
+			this = "both ways"
+		case:
+			this = "one way"
+		}
+		if how != "" && how != this { return fmt.tprintf("%s and %s", how, this) }
+		how = this
+	}
+	return how
 }
 
 // Every line marked "ran" ran, every line marked "not run", "faults" or
 // "traps" did not, and no other line has code but those under the marker.
+// Each line's conditional jumps went as its mark says, and the lines with no
+// such mark have none.
 @(private = "file")
 test_trace_known :: proc(t: ^T) {
 	k, built := known(t)
@@ -357,35 +839,161 @@ test_trace_known :: proc(t: ^T) {
 	if !expect(t, problem.message == "", "line %d: %s", problem.line, problem.message) { return }
 	states := cover.line_states(k.table, k.chosen, k.points, result)
 	expect(t, len(states) == 1, "lines in %d files, not 1: %v", len(states), states)
-	ran, not_run, under_marker: int
+	ran, not_run, under_marker, branches, branches_hit: int
 	for state in states[k.path] {
 		text := k.source[state.line - 1]
+		mark, jumps := mark_of(text)
 		switch {
 		case cover.excluded(exclusions, int(state.line)):
 			under_marker += 1
-		case strings.has_suffix(text, "// ran"):
+			continue
+		case mark == "ran":
 			ran += 1
 			expect(t, state.hit, "line %d did not run: %s", state.line, text)
-		case strings.has_suffix(text, "// not run") || strings.has_suffix(text, "// faults") || strings.has_suffix(text, "// traps"):
+		case mark == "not run" || mark == "faults" || mark == "traps":
 			not_run += 1
 			expect(t, !state.hit, "line %d ran: %s", state.line, text)
 		case:
 			fail(t, "line %d has code but no mark: %s", state.line, text)
 		}
+		went := jumps_went(state.jumps)
+		expect(t, went == jumps, "line %d: its jumps went %q, not %q: %s", state.line, went, jumps, text)
+		for jump in state.jumps {
+			branches += card(jump.counts)
+			branches_hit += card(jump.ran)
+		}
 	}
 	// Every marked line has code.
 	marks := 0
 	for text in k.source {
-		if strings.has_suffix(text, "// ran") || strings.has_suffix(text, "// not run") || strings.has_suffix(text, "// faults") || strings.has_suffix(text, "// traps") { marks += 1 }
+		if mark, _ := mark_of(text); mark == "ran" || mark == "not run" || mark == "faults" || mark == "traps" { marks += 1 }
 	}
 	expect(t, ran + not_run == marks, "%d marked lines, %d of them with code", marks, ran + not_run)
 	expect(t, under_marker > 0, "no line with code under the marker")
+	expect(t, branches > branches_hit && branches_hit > 0, "%d of %d branches", branches_hit, branches)
 
 	by_file := make(map[string][]cover.Exclusion, context.temp_allocator)
 	by_file[k.path] = exclusions
 	report := cover.collect(states, by_file, result, k.table, k.chosen)
 	expect(t, report.lines == ran + not_run && report.hit == ran && report.excluded == under_marker, "report: %d of %d, %d excluded", report.hit, report.lines, report.excluded)
+	expect(t, report.branches == branches && report.branches_hit == branches_hit, "report: %d of %d branches, not %d of %d", report.branches_hit, report.branches, branches_hit, branches)
 }
+
+// The jump in known's spin that never jumps over its body is moved into the
+// stubs: the program stops for it once, however often it runs. Without the
+// stubs, the jump keeps a breakpoint and stops the program on every pass.
+// The lines and branches come out the same either way.
+@(private = "file")
+test_trace_stubs :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	procedures := cover.procedures_of(k.table.ranges, k.points)
+	moved, err := cover.trace({k.exe}, k.points, procedures, 30_000, context.temp_allocator)
+	kept, kept_err := cover.trace({k.exe}, k.points, procedures, 30_000, context.temp_allocator, {.Place_Stubs})
+	if !expect(t, err == .None && kept_err == .None, "errors %v, %v", err, kept_err) { return }
+	expect(t, moved.stops < SPINS / 10 && kept.stops > SPINS, "%d stops with the stubs, %d without", moved.stops, kept.stops)
+	expect_same_coverage(t, k, moved, kept)
+	// They are found by rva, the JMPs of the moved jumps' ways too.
+	by_rva :: proc(a, b: cover.Landing) -> bool { return a.rva < b.rva }
+	expect(t, len(moved.landings) > len(kept.landings) && slice.is_sorted_by(moved.landings, by_rva), "landings %v", moved.landings)
+}
+
+// A program the traced one starts gets the stubs too, at the same place; when
+// they cannot go there, its jumps keep breakpoints of their own.
+@(private = "file")
+test_trace_child_stubs :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	procedures := cover.procedures_of(k.table.ranges, k.points)
+	moved, err := cover.trace({k.exe, "child"}, k.points, procedures, 30_000, context.temp_allocator)
+	kept, kept_err := cover.trace({k.exe, "child"}, k.points, procedures, 30_000, context.temp_allocator, {.Place_Child_Stubs})
+	if !expect(t, err == .None && kept_err == .None, "errors %v, %v", err, kept_err) { return }
+	// The second program runs spin, as the program does with no argument.
+	expect(t, strings.trim_space(moved.output) == "mean 2" && strings.trim_space(kept.output) == "mean 2", "the programs wrote %q and %q", moved.output, kept.output)
+	expect(t, moved.stops < SPINS / 10 && kept.stops > SPINS, "%d stops with the stubs, %d without", moved.stops, kept.stops)
+	expect_same_coverage(t, k, moved, kept)
+
+	// A program it starts that runs another image, this test's own, gets no
+	// breakpoints and runs as it would.
+	other, other_err := cover.trace({k.exe, "child", os.args[0]}, k.points, procedures, 30_000, context.temp_allocator)
+	expect(t, other_err == .None && strings.has_prefix(other.output, "aasm "), "%v: %q", other_err, other.output)
+
+	// Nor does one whose code cannot be read, as when its image is smaller:
+	// its spin's lines do not count.
+	unread, unread_err := cover.trace({k.exe, "child"}, k.points, procedures, 30_000, context.temp_allocator, {.Read_Child_Code})
+	expect(t, unread_err == .None && strings.trim_space(unread.output) == "mean 2", "%v: %q", unread_err, unread.output)
+	ran := [2]int{}
+	for trace, i in ([]cover.Trace{moved, unread}) {
+		for state in cover.line_states(k.table, k.chosen, k.points, trace)[k.path] { ran[i] += int(state.hit) }
+	}
+	expect(t, ran[1] < ran[0], "%d lines ran with the second program's, %d without", ran[0], ran[1])
+}
+
+// A fault in an instruction moved into the stubs is dispatched from that
+// instruction in the image, as without the stubs: known's handler finds unwind
+// data where it faulted and exits with 3. The read that faults is moved with
+// read_flag's jump. When the move cannot be put back, the trace says so.
+@(private = "file")
+test_trace_unwind :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	procedures := cover.procedures_of(k.table.ranges, k.points)
+	moved, err := cover.trace({k.exe, "unwind"}, k.points, procedures, 30_000, context.temp_allocator)
+	kept, kept_err := cover.trace({k.exe, "unwind"}, k.points, procedures, 30_000, context.temp_allocator, {.Place_Stubs})
+	if !expect(t, err == .None && kept_err == .None, "errors %v, %v", err, kept_err) { return }
+	expect(t, moved.exit_code == 3 && !moved.crashed && kept.exit_code == 3 && !kept.crashed, "exit %d and %d, crashed %v and %v", moved.exit_code, kept.exit_code, moved.crashed, kept.crashed)
+	// read_flag's jump moved with instructions before it, the read among them.
+	line := marked_line(k, "if intrinsics.volatile_load(flag)")
+	with_read := false
+	for branch in moved.branches {
+		at, found := pdb.lookup(k.table, branch.rva)
+		with_read ||= found && int(at.line) == line && branch.moving != {} && branch.moving[0] < branch.rva
+	}
+	expect(t, line > 0 && with_read, "read_flag's jump (line %d) did not move with the read: %v", line, moved.branches)
+	expect_same_coverage(t, k, moved, kept)
+
+	for fault in ([]cover.Fault{.Put_Back_Code, .Put_Back_Registers}) {
+		_, fault_err := cover.trace({k.exe, "unwind"}, k.points, procedures, 30_000, context.temp_allocator, {fault})
+		expect(t, fault_err == .Cannot_Resume, "%v: %v", fault, fault_err)
+	}
+}
+
+// The 1-based line of known that holds text.
+@(private = "file")
+marked_line :: proc(k: Known, text: string) -> int {
+	for source, i in k.source {
+		if strings.contains(source, text) { return i + 1 }
+	}
+	return 0
+}
+
+// known's SPINS.
+SPINS :: 5000
+
+// a and b ran the same lines, and their jumps went the same ways.
+@(private = "file")
+expect_same_coverage :: proc(t: ^T, k: Known, a, b: cover.Trace) {
+	a_states := cover.line_states(k.table, k.chosen, k.points, a)[k.path]
+	b_states := cover.line_states(k.table, k.chosen, k.points, b)[k.path]
+	if !expect(t, len(a_states) == len(b_states), "%d lines, %d lines", len(a_states), len(b_states)) { return }
+	for state, i in a_states {
+		other := b_states[i]
+		expect(t, state.hit == other.hit && slice.equal(state.jumps, other.jumps), "line %d: %v, %v", state.line, state, other)
+	}
+}
+
+// The DOS stub at 0x40 of the image starts with PUSH CS (0E), which 64-bit
+// mode does not have: a run there is not read, and the trace stops at once.
+@(private = "file")
+test_trace_undecoded :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	image, err := os.read_entire_file(k.exe, context.temp_allocator)
+	if !expect(t, err == nil && len(image) > 0x40 && image[0x40] == 0x0E, "%s has no DOS stub at 0x40", k.exe) { return }
+	result, trace_err := cover.trace({k.exe}, {{0x40, 1}}, nil, 30_000, context.temp_allocator)
+	expect(t, trace_err == .Cannot_Decode && result.undecoded == 0x40, "error %v at %X", trace_err, result.undecoded)
+}
+
 
 @(private = "file")
 test_trace_no_breakpoints :: proc(t: ^T) {
@@ -410,13 +1018,13 @@ expect_crash :: proc(t: ^T, mode, mark: string, code: u32) {
 
 @(private = "file")
 test_trace_crash_access :: proc(t: ^T) {
-	expect_crash(t, "access", "// faults", 0xC0000005)
+	expect_crash(t, "access", "faults", 0xC0000005)
 }
 
 // The program's own INT3 is under a breakpoint of ours: it still stops there.
 @(private = "file")
 test_trace_crash_trap :: proc(t: ^T) {
-	expect_crash(t, "trap", "// traps", 0x80000003)
+	expect_crash(t, "trap", "traps", 0x80000003)
 }
 
 // The time limit itself is what is tested: the program waits for ever.
@@ -445,7 +1053,7 @@ test_trace_cannot_start :: proc(t: ^T) {
 		skip(t, "line coverage runs on Windows x64")
 		return
 	}
-	_, err := cover.trace({path_of(t.root, "build", "no-such-program.exe")}, {}, 30_000, context.temp_allocator)
+	_, err := cover.trace({path_of(t.root, "build", "no-such-program.exe")}, {}, nil, 30_000, context.temp_allocator)
 	expect(t, err == .Cannot_Start, "error %v", err)
 }
 
@@ -453,7 +1061,7 @@ test_trace_cannot_start :: proc(t: ^T) {
 test_trace_bad_breakpoint :: proc(t: ^T) {
 	k, built := known(t)
 	if !built { return }
-	_, err := cover.trace({k.exe}, {{0x7FFF_0000, 1}}, 30_000, context.temp_allocator)
+	_, err := cover.trace({k.exe}, {{0x7FFF_0000, 1}}, nil, 30_000, context.temp_allocator)
 	expect(t, err == .Cannot_Set_Breakpoints, "error %v", err)
 }
 
@@ -466,9 +1074,9 @@ test_trace_faults :: proc(t: ^T) {
 	cases := [?]struct {
 		fault: cover.Fault,
 		want:  cover.Trace_Error,
-	}{{.Write_Code, .Cannot_Set_Breakpoints}, {.Restore_Code, .Cannot_Resume}, {.Read_Registers, .Cannot_Resume}, {.Write_Registers, .Cannot_Resume}}
+	}{{.Write_Code, .Cannot_Set_Breakpoints}, {.Write_Stubs, .Cannot_Set_Breakpoints}, {.Restore_Code, .Cannot_Resume}, {.Read_Registers, .Cannot_Resume}, {.Write_Registers, .Cannot_Resume}}
 	for c in cases {
-		_, err := cover.trace({k.exe}, k.points, 30_000, context.temp_allocator, {c.fault})
+		_, err := cover.trace({k.exe}, k.points, cover.procedures_of(k.table.ranges, k.points), 30_000, context.temp_allocator, {c.fault})
 		expect(t, err == c.want, "%v: error %v, not %v", c.fault, err, c.want)
 	}
 }
@@ -658,7 +1266,7 @@ test_command_this_repository :: proc(t: ^T) {
 	code := cover.measure(options, t.pin, strings.to_writer(&out), strings.to_writer(&errors))
 	text := strings.to_string(out)
 	expect(t, code == cover.EXIT_FAILED && strings.to_string(errors) == "", "exit %d\n%s", code, strings.to_string(errors))
-	expect(t, strings.has_prefix(text, "cover: ") && strings.contains(text, " in 1 files, 0 excluded\ntests: exit 0: 1 tests: 1 passed, 0 failed, 0 skipped\nsrc/toolchain/pin.odin: "), "%s", text)
+	expect(t, strings.has_prefix(text, "cover: ") && strings.contains(text, " in 1 files, 0 excluded\ntests: exit 0: 1 tests: 1 passed, 0 failed, 0 skipped\n") && strings.contains(text, "\nsrc/toolchain/pin.odin: "), "%s", text)
 
 	options.json = true
 	strings.builder_reset(&out)
@@ -698,6 +1306,29 @@ test_build_refused :: proc(t: ^T) {
 	product := path_of(t.root, "build", "no-such-folder", "x.exe")
 	problem = toolchain.build({t.exe, "version"}, product, "key")
 	expect(t, problem == fmt.tprintf("cannot write %s.stamp", product), "%q", problem)
+
+	// Built already only with its stamp, the same key and the product: each
+	// way of that, whatever build/ held before. The compiler is missing, so a
+	// build that is not skipped says so.
+	folder := path_of(t.root, "build", "build-refused")
+	os.remove_all(folder)
+	defer os.remove_all(folder)
+	if !expect(t, os.make_directory(folder) == nil, "cannot make %s", folder) { return }
+	built := path_of(folder, "x.exe")
+	stamp := fmt.tprintf("%s.stamp", built)
+	States :: struct {
+		stamp:   string, // "" for none
+		product: bool,
+		skipped: bool,
+	}
+	for s in ([]States{{"key", true, true}, {"other", true, false}, {"key", false, false}, {"", true, false}}) {
+		os.remove(stamp)
+		os.remove(built)
+		if s.stamp != "" { expect(t, os.write_entire_file(stamp, transmute([]byte)s.stamp) == nil, "cannot write %s", stamp) }
+		if s.product { expect(t, os.write_entire_file(built, []byte{0}) == nil, "cannot write %s", built) }
+		problem = toolchain.build({missing}, built, "key")
+		expect(t, problem == ("" if s.skipped else fmt.tprintf("could not run %s", missing)), "%v: %q", s, problem)
+	}
 }
 
 @(private = "file")
@@ -758,9 +1389,9 @@ test_run_output_unread :: proc(t: ^T) {
 	_, ok := process.run({k.exe}, 30_000, failing_allocator(&failing))
 	expect(t, !ok, "its output was read with no memory")
 
-	_, err := cover.trace({k.exe}, {}, 30_000, failing_allocator(&failing))
+	_, err := cover.trace({k.exe}, {}, nil, 30_000, failing_allocator(&failing))
 	expect(t, err == .Cannot_Read_Output, "error %v", err)
-	_, err = cover.trace({k.exe}, {{0x1000, 1}}, 30_000, failing_allocator(&failing))
+	_, err = cover.trace({k.exe}, {{0x1000, 1}}, nil, 30_000, failing_allocator(&failing))
 	expect(t, err == .Out_Of_Memory, "error %v", err)
 }
 

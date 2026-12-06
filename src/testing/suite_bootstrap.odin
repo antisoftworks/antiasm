@@ -208,7 +208,7 @@ test_cli_version :: proc(t: ^T) {
 @(private = "file")
 test_cli_usage :: proc(t: ^T) {
 	if !needs_processes(t) { return }
-	exits(t, aasm(t, "help"), EXIT_OK, "aasm test [FILTER]", "aasm version")
+	for word in ([]string{"help", "--help", "-h"}) { exits(t, aasm(t, word), EXIT_OK, "aasm test [FILTER]", "aasm version") }
 	exits(t, aasm(t), EXIT_USAGE, "aasm test [FILTER]")
 	exits(t, aasm(t, "frobnicate"), EXIT_USAGE, `unknown command "frobnicate"`)
 	exits(t, aasm(t, "cover", "--bogus"), EXIT_USAGE, `unknown option "--bogus" (aasm help)`)
