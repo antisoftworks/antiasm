@@ -5,6 +5,9 @@ package testing
 import "core:os"
 import "core:strings"
 
+import "../process"
+import "../toolchain"
+
 FIXTURE_RETURN_CONSTANT :: "tests/fixtures/x64/return-constant.hex"
 
 add_bootstrap_tests :: proc(suite: ^Suite) {
@@ -98,25 +101,25 @@ test_runner_no_match :: proc(t: ^T) {
 @(private = "file")
 test_runner_root :: proc(t: ^T) {
 	below, _ := os.join_path({t.root, "src", "testing"}, context.temp_allocator)
-	root, ok := find_root(below, context.temp_allocator)
+	root, ok := toolchain.find_root(below, context.temp_allocator)
 	expect(t, ok && root == t.root, "from %s the root is %q, not %q", below, root, t.root)
 }
 
 // The command line, run as a person runs it.
 
 @(private = "file")
-aasm :: proc(t: ^T, args: ..string) -> Result {
+aasm :: proc(t: ^T, args: ..string) -> process.Result {
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, t.exe)
 	append(&command, ..args)
-	result, ok := run_program(command[:], 30_000, context.temp_allocator)
+	result, ok := process.run(command[:], 30_000, context.temp_allocator)
 	expect(t, ok, "could not start %s", t.exe)
 	expect(t, !result.timed_out, "aasm ran past 30 s")
 	return result
 }
 
 @(private = "file")
-exits :: proc(t: ^T, result: Result, code: int, parts: ..string) {
+exits :: proc(t: ^T, result: process.Result, code: int, parts: ..string) {
 	expect(t, result.code == code, "exit code: expected %d, got %d\n%s", code, result.code, result.output)
 	has(t, result.output, ..parts)
 }
@@ -205,7 +208,7 @@ test_toolchain_pin :: proc(t: ^T) {
 	path, _ := os.join_path({t.root, "toolchain.lock"}, context.temp_allocator)
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if !expect(t, err == nil, "cannot read %s: %v", path, err) { return }
-	pin, ok := parse_pin(data, context.temp_allocator)
+	pin, ok := toolchain.parse_pin(data, context.temp_allocator)
 	expect(t, ok && pin.commit == t.pin.commit, "aasm was built for %s; the lock now has %s (build it again)", t.pin.commit, pin.commit)
 }
 

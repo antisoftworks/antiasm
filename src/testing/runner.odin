@@ -10,6 +10,8 @@ import "core:mem"
 import "core:strings"
 import "core:time"
 
+import "../toolchain"
+
 // The exit codes of `aasm test`.
 EXIT_OK :: 0
 EXIT_FAILED :: 1
@@ -20,7 +22,7 @@ T :: struct {
 	root:     string, // the repository's root
 	exe:      string, // the running aasm, for tests that run it
 	version:  string, // its version
-	pin:      Pin, // the toolchain aasm was built for
+	pin:      toolchain.Pin, // the toolchain aasm was built for
 	skipped:  string,
 	failures: [dynamic]string,
 }

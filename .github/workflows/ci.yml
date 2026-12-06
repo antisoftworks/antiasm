@@ -72,3 +72,7 @@ jobs:
       - name: Test
         run: build\aasm.exe version && build\aasm.exe test
         shell: cmd
+
+      - name: aasm cover covers itself
+        run: build\aasm.exe cover cover. --files src/cover --budget 0
+        shell: cmd
