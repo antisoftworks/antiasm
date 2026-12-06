@@ -1,0 +1,6 @@
+e0202-use.aasm:1:1: error E0202: file must start with a module line
+1 | use t "t.aasm"
+  | ^^^
+e0202-use.aasm:4:1: error E0203: use line after a declaration; use lines follow the module line
+4 | use u "u.aasm"
+  | ^^^^^^^^^^^^^^

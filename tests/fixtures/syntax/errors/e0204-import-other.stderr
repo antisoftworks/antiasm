@@ -1,0 +1,14 @@
+e0204-import-other.aasm:4:16: error E0204: { is not closed
+4 |     F :: fn "c" ()
+  |                   ^
+note: e0204-import-other.aasm:3:18: opened here
+note: e0204-import-other.aasm:3:8: rest of k not checked
+e0204-import-other.aasm:5:6: error E0201: expected a declaration, found 5
+5 | X :: 5
+  |      ^
+note: e0204-import-other.aasm:5:1: rest of X not checked
+e0204-import-other.aasm:8:16: error E0204: { is not closed
+8 |     G :: fn "c" ()
+  |                   ^
+note: e0204-import-other.aasm:7:18: opened here
+note: e0204-import-other.aasm:7:8: rest of l not checked

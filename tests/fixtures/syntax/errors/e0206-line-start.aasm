@@ -1,0 +1,6 @@
+module m
+
+f :: fn()
+#cpu avx2
+#cpu avx2
+---

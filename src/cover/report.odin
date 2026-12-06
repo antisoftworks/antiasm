@@ -164,7 +164,6 @@ BRANCHES_OWED := [?]string {
 	"src/process/process_windows.odin",
 	"src/syntax/format.odin",
 	"src/syntax/lexer.odin",
-	"src/syntax/parse.odin",
 	"src/syntax/render.odin",
 	"src/target/x64/decode/decode.odin",
 	"src/target/x64/encode.odin",

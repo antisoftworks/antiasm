@@ -1,0 +1,7 @@
+e0206-line-start.aasm:5:1: error E0206: attribute #cpu is written twice
+5 | #cpu avx2
+  | ^^^^^^^^^
+fix: delete 5:1-6:1
+5 | #cpu avx2
+  | ---------
+note: e0206-line-start.aasm:3:1: rest of f not checked

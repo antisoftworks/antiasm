@@ -1,0 +1,9 @@
+module m
+
+import k "k.dll" {
+	F :: fn "c" ()
+X :: 5
+
+import l "l.dll" {
+	G :: fn "c" ()
+Y :: rodata "y"

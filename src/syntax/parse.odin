@@ -125,24 +125,31 @@ ATTRIBUTES := [?]string{"entry", "export", "reads", "writes", "align", "cpu", "f
 read_file :: proc(p: ^Parser) -> (file: File) {
 	uses := make([dynamic]Use)
 	decls := make([dynamic]Decl)
+	moduled := false
 	if word(p) == "module" {
 		p.start = p.pos
 		module, ok := module_line(p)
 		if ok {
 			file.module = module
-			for word(p) == "use" {
-				p.start = p.pos
-				u, read := use_line(p)
-				if read { append(&uses, u) } else { recover(p) }
-			}
-			last := p.tokens[p.pos - 1].end
-			newline := strings.index_byte(p.source[last:], '\n')
-			p.header_end = len(p.source) if newline < 0 else last + newline + 1
+			moduled = true
 		} else {
 			recover(p)
 		}
 	} else {
 		fail(p, .E0202, token_span(p), {})
+	}
+	// The use lines at the head of the file are in their place, after the
+	// module line or where it is missing: its error is said once, above.
+	for word(p) == "use" {
+		p.start = p.pos
+		u, read := use_line(p)
+		if read { append(&uses, u) } else { recover(p) }
+	}
+	// A misplaced use line moves up to here, below the module line.
+	if moduled {
+		last := p.tokens[p.pos - 1].end
+		newline := strings.index_byte(p.source[last:], '\n')
+		p.header_end = len(p.source) if newline < 0 else last + newline + 1
 	}
 
 	for kind(p) != .End {
@@ -183,8 +190,9 @@ use_line :: proc(p: ^Parser) -> (u: Use, ok: bool) {
 @(private = "file")
 misplaced_use :: proc(p: ^Parser) {
 	first := p.tokens[p.pos]
+	// A declaration ended its line before it: there is a LF to stop at.
 	line_start := first.start
-	for line_start > 0 && p.source[line_start - 1] != '\n' { line_start -= 1 }
+	for p.source[line_start - 1] != '\n' { line_start -= 1 }
 	// The declaration before it was read whole: an error here is not in it.
 	p.decl = {}
 	p.start = p.pos
@@ -243,7 +251,7 @@ top_decl :: proc(p: ^Parser) -> (d: Decl, ok: bool) {
 import_decl :: proc(p: ^Parser) -> (imp: Import, ok: bool) {
 	imp.library = string_literal(p, "a library") or_return
 	open_brace(p) or_return
-	imp.functions = lines_until_close(p, Import_Fn, import_fn, true) or_return
+	imp.functions = lines_until_close(p, Import_Fn, import_fn) or_return
 	close_brace(p) or_return
 	return imp, true
 }
@@ -274,7 +282,7 @@ layout_decl :: proc(p: ^Parser) -> (l: Layout, ok: bool) {
 	attribute_named(p, "#align") or_return
 	l.align = expression(p) or_return
 	open_brace(p) or_return
-	l.fields = lines_until_close(p, Field, field, false) or_return
+	l.fields = lines_until_close(p, Field, field) or_return
 	close_brace(p) or_return
 	return l, true
 }
@@ -303,7 +311,7 @@ data_decl :: proc(p: ^Parser) -> (data: Data, ok: bool) {
 	}
 	switch w := word(p); {
 	case kind(p) == .String:
-		data.value = string_literal(p, "") or_return
+		data.value = take_string(p)
 	case w == "zero":
 		take(p)
 		count := expression(p) or_return
@@ -311,7 +319,7 @@ data_decl :: proc(p: ^Parser) -> (data: Data, ok: bool) {
 	case slice.contains(SCALAR_TYPES[:], w):
 		type := take_name(p)
 		if kind(p) == .Open_Bracket {
-			open_group(p, .Open_Bracket, "[") or_return
+			open_seen(p)
 			values := list(p, Expr, expression) or_return
 			close_group(p, .Close_Bracket, ", or ]") or_return
 			data.value = Data_Array{type, values}
@@ -332,7 +340,7 @@ data_decl :: proc(p: ^Parser) -> (data: Data, ok: bool) {
 fn_decl :: proc(p: ^Parser, start: int) -> (fn: Function, ok: bool) {
 	take(p)
 	p.breaks_ignored += 1
-	if kind(p) == .String { fn.convention = string_literal(p, "") or_return }
+	if kind(p) == .String { fn.convention = take_string(p) }
 	fn.params = params(p) or_return
 	if kind(p) == .Arrow {
 		take(p)
@@ -352,13 +360,13 @@ fn_decl :: proc(p: ^Parser, start: int) -> (fn: Function, ok: bool) {
 		return fn, true
 	case .Open_Bracket, .Open_Brace:
 		if kind(p) == .Open_Bracket {
-			open_group(p, .Open_Bracket, "[") or_return
+			open_seen(p)
 			fn.locals = list(p, Local, local) or_return
 			close_group(p, .Close_Bracket, ", or ]") or_return
 		}
 		open_brace(p) or_return
 		fn.opening = since(p, opening)
-		fn.body = lines_until_close(p, Body_Line, l1_line, false) or_return
+		fn.body = lines_until_close(p, Body_Line, l1_line) or_return
 		close_brace(p) or_return
 		return fn, true
 	}
@@ -414,7 +422,7 @@ attribute :: proc(p: ^Parser, k: Attribute_Kind) -> (a: Attribute, ok: bool) {
 	switch k {
 	case .Entry:
 	case .Export:
-		if kind(p) == .String { a.symbol = string_literal(p, "") or_return }
+		if kind(p) == .String { a.symbol = take_string(p) }
 	case .Reads, .Writes:
 		if w := word(p); w == "none" || w == "any" {
 			a.word = take_name(p)
@@ -441,7 +449,7 @@ attribute :: proc(p: ^Parser, k: Attribute_Kind) -> (a: Attribute, ok: bool) {
 region :: proc(p: ^Parser) -> (r: Region, ok: bool) {
 	r.name = any_name(p) or_return
 	if kind(p) != .Open_Bracket || p.tokens[p.pos].start != p.tokens[p.pos - 1].end { return r, true }
-	open_group(p, .Open_Bracket, "[") or_return
+	open_seen(p)
 	from := expression(p) or_return
 	expect(p, .Colon, ":") or_return
 	to := expression(p) or_return
@@ -510,7 +518,7 @@ mem_type :: proc(p: ^Parser) -> (m: Mem_Type, ok: bool) {
 	start := p.pos
 	counts := make([dynamic]Expr)
 	for kind(p) == .Open_Bracket {
-		open_group(p, .Open_Bracket, "[") or_return
+		open_seen(p)
 		count := expression(p) or_return
 		append(&counts, count)
 		close_group(p, .Close_Bracket, "]") or_return
@@ -571,7 +579,7 @@ call :: proc(p: ^Parser) -> (c: Call, ok: bool) {
 	start := p.pos
 	take(p)
 	if kind(p) == .Open_Paren {
-		open_group(p, .Open_Paren, "(") or_return
+		open_seen(p)
 		c.dests = list(p, Name, any_name) or_return
 		close_group(p, .Close_Paren, ", or )") or_return
 		expect(p, .Comma, ",") or_return
@@ -618,7 +626,7 @@ l0_block :: proc(p: ^Parser) -> (block: L0_Block, ok: bool) {
 	block.clauses = clauses[:]
 	open_brace(p) or_return
 	block.header = since(p, start)
-	block.lines = lines_until_close(p, Body_Line, l0_line, false) or_return
+	block.lines = lines_until_close(p, Body_Line, l0_line) or_return
 	close_brace(p) or_return
 	return block, true
 }
@@ -667,7 +675,7 @@ operand :: proc(p: ^Parser) -> (o: Operand, ok: bool) {
 	start := p.pos
 	#partial switch kind(p) {
 	case .Open_Bracket:
-		open_group(p, .Open_Bracket, "[") or_return
+		open_seen(p)
 		address := expression(p) or_return
 		close_group(p, .Close_Bracket, "]") or_return
 		return Memory{address, since(p, start)}, true
@@ -730,7 +738,7 @@ factor :: proc(p: ^Parser) -> (fa: Factor, ok: bool) {
 		n := take_name(p)
 		builtin := builtin_kind(n.text)
 		if builtin != .Name && kind(p) == .Open_Paren {
-			open_group(p, .Open_Paren, "(") or_return
+			open_seen(p)
 			fa.name.first = any_name(p) or_return
 			close_group(p, .Close_Paren, ")") or_return
 			fa.kind = builtin
@@ -743,7 +751,7 @@ factor :: proc(p: ^Parser) -> (fa: Factor, ok: bool) {
 			}
 		}
 	case .Open_Paren:
-		open_group(p, .Open_Paren, "(") or_return
+		open_seen(p)
 		fa.group = new(Expr)
 		fa.group^ = expression(p) or_return
 		close_group(p, .Close_Paren, ")") or_return
@@ -777,11 +785,9 @@ name :: proc(p: ^Parser, declared: bool) -> (n: Name, ok: bool) {
 	if kind(p) != .Ident { return n, unexpected(p, "a name") }
 	t := p.tokens[p.pos]
 	w := text(p, t)
-	if declared && (slice.contains(RESERVED[:], w) || is_register(w)) {
-		return n, fail(p, .E0210, {t.start, t.end}, {{"word", w}})
-	}
-	if declared && slice.contains(KEPT[:], w) {
-		return n, fail(p, .E0211, {t.start, t.end}, {{"word", w}})
+	if declared {
+		if slice.contains(RESERVED[:], w) || is_register(w) { return n, fail(p, .E0210, {t.start, t.end}, {{"word", w}}) }
+		if slice.contains(KEPT[:], w) { return n, fail(p, .E0211, {t.start, t.end}, {{"word", w}}) }
 	}
 	return take_name(p), true
 }
@@ -801,8 +807,14 @@ take_name :: proc(p: ^Parser) -> Name {
 @(private = "file")
 string_literal :: proc(p: ^Parser, expected: string) -> (s: String_Literal, ok: bool) {
 	if kind(p) != .String { return s, unexpected(p, expected) }
+	return take_string(p), true
+}
+
+// The string literal the caller has seen is next.
+@(private = "file")
+take_string :: proc(p: ^Parser) -> String_Literal {
 	t := take(p)
-	return {unquote(p.source[t.start + 1:t.end - 1]), {t.start, t.end}}, true
+	return {unquote(p.source[t.start + 1:t.end - 1]), {t.start, t.end}}
 }
 
 // An attribute the declaration does not take: E0208 when the grammar knows it,
@@ -851,9 +863,15 @@ list :: proc(p: ^Parser, $T: typeid, item: proc(p: ^Parser) -> (T, bool)) -> (it
 @(private = "file")
 open_group :: proc(p: ^Parser, open: Token_Kind, written: string) -> bool {
 	if kind(p) != open { return unexpected(p, written) }
+	open_seen(p)
+	return true
+}
+
+// The ( or [ the caller has seen is next: it opens a group.
+@(private = "file")
+open_seen :: proc(p: ^Parser) {
 	append(&p.opens, take(p))
 	p.breaks_ignored += 1
-	return true
 }
 
 @(private = "file")
@@ -887,13 +905,15 @@ close_brace :: proc(p: ^Parser) -> bool {
 // goes on with that declaration. In an import, `NAME :: fn "conv"` is one
 // of its lines.
 @(private = "file")
-lines_until_close :: proc(p: ^Parser, $T: typeid, read: proc(p: ^Parser) -> (T, bool), in_import: bool) -> (lines: []T, ok: bool) {
+lines_until_close :: proc(p: ^Parser, $T: typeid, read: proc(p: ^Parser) -> (T, bool)) -> (lines: []T, ok: bool) {
 	out := make([dynamic]T)
 	for kind(p) != .Close_Brace {
 		if kind(p) == .End { return nil, unexpected(p, "}") }
-		if next_declaration(p) && !(in_import && import_entry_shape(p)) {
-			return nil, not_closed(p, after_previous(p))
-		}
+		ends := next_declaration(p)
+		// Decided for each T when it is compiled, so no reading of a body or
+		// a layout has a way of an import's.
+		when T == Import_Fn { ends = ends && !import_entry_shape(p) }
+		if ends { return nil, not_closed(p, after_previous(p)) }
 		line := read(p) or_return
 		append(&out, line)
 	}
@@ -989,10 +1009,12 @@ recover :: proc(p: ^Parser) {
 	p.fresh = true
 }
 
+// Never asked of the first token: recover asks after the token where the
+// failed declaration starts, lines_until_close after a {. So a byte is before.
 @(private = "file")
 starts_declaration :: proc(p: ^Parser) -> bool {
 	t := p.tokens[p.pos]
-	if t.kind != .Ident || t.start > 0 && p.source[t.start - 1] != '\n' { return false }
+	if t.kind != .Ident || p.source[t.start - 1] != '\n' { return false }
 	w := text(p, t)
 	return p.tokens[p.pos + 1].kind == .Double_Colon || w == "import" || w == "use"
 }
