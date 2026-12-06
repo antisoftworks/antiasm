@@ -30,6 +30,8 @@ numbers :: proc(old, new: string) -> []int {
 
 @(private = "file")
 test_changed_lines :: proc(t: ^T) {
+	expect(t, cover.signed_name(3) == "3", "signed_name(3)")
+	expect(t, cover.signed_name(-3) == "minus 3", "signed_name(-3)")
 	Case :: struct {
 		name, old, new: string,
 		want:           []int,
