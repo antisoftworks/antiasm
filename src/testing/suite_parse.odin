@@ -196,6 +196,29 @@ test_parse_recovery :: proc(t: ^T) {
 	want_names := []string{"A", "good_one", "B", "after_open", "Buf", "C", "last"}
 	expect(t, slice_equal(names[:], want_names), "declarations kept %v, expected %v", names, want_names)
 
+	// A function with a convention after an import whose } is missing ends
+	// the import and parses, whatever follows its params.
+	imports, ok_imports := read_file(t, "tests", "fixtures", "syntax", "errors", "e0204-import-fn.aasm")
+	if !ok_imports { return }
+	after_import, _ := syntax.parse(imports, context.temp_allocator)
+	kept := make([dynamic]string, context.temp_allocator)
+	for d in after_import.decls { append(&kept, d.name.text) }
+	want_kept := []string{"G", "H", "I", "J", "K"}
+	expect(t, slice_equal(kept[:], want_kept), "declarations kept after unclosed imports %v, expected %v", kept, want_kept)
+
+	// A line cut short is still read as an import's line, so the error is
+	// where it is cut: at x where ( should be, or at the end of the file.
+	Cut :: struct { source: string, code: syntax.Code, at: int }
+	cuts := []Cut{
+		{"module m\n\nimport k \"k.dll\" {\nX :: fn \"c\" x\n}\n", .E0201, 41},
+		{"module m\n\nimport k \"k.dll\" {\nX :: fn \"c\" (a: u32", .E0204, 48},
+		{"module m\n\nimport k \"k.dll\" {\nX :: fn \"c\" () ->", .E0204, 46},
+	}
+	for c in cuts {
+		_, found := syntax.parse(c.source, context.temp_allocator)
+		expect(t, len(found) == 1 && found[0].code == c.code && found[0].span.start == c.at, "%q gives %v, expected %v at %d", c.source, found, c.code, c.at)
+	}
+
 	// A lexical error stops the file before the parser: its diagnostics only.
 	lexed, lexical := syntax.parse("module m\n\nX :: u8 010\nY :: u8 +\n", context.temp_allocator)
 	expect(t, len(lexical) == 1 && lexical[0].code == .E0107 && len(lexed.decls) == 0, "a lexical error gives %v and %d declarations", lexical, len(lexed.decls))

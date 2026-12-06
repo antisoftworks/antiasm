@@ -1,0 +1,25 @@
+module m
+
+import a "a.dll" {
+	F :: fn "win64" (x: u32) -> ptr
+G :: fn "win64" () {
+	ret
+}
+
+import b "b.dll" {
+	F :: fn "win64" (x: u32)
+H :: fn "win64" (x: u32) -> (r: u32) {
+	mov r, x
+	ret
+}
+
+import c "c.dll" {
+I :: fn "win64" () ---
+
+import d "d.dll" {
+J :: fn "win64" () #cpu avx2 ---
+
+import e "e.dll" {
+K :: fn "win64" () [t: u64] {
+	ret
+}

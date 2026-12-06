@@ -1,0 +1,25 @@
+e0204-import-fn.aasm:4:33: error E0204: { is not closed
+4 |     F :: fn "win64" (x: u32) -> ptr
+  |                                    ^
+note: e0204-import-fn.aasm:3:18: opened here
+note: e0204-import-fn.aasm:3:8: rest of a not checked
+e0204-import-fn.aasm:10:26: error E0204: { is not closed
+10 |     F :: fn "win64" (x: u32)
+   |                             ^
+note: e0204-import-fn.aasm:9:18: opened here
+note: e0204-import-fn.aasm:9:8: rest of b not checked
+e0204-import-fn.aasm:16:19: error E0204: { is not closed
+16 | import c "c.dll" {
+   |                   ^
+note: e0204-import-fn.aasm:16:18: opened here
+note: e0204-import-fn.aasm:16:8: rest of c not checked
+e0204-import-fn.aasm:19:19: error E0204: { is not closed
+19 | import d "d.dll" {
+   |                   ^
+note: e0204-import-fn.aasm:19:18: opened here
+note: e0204-import-fn.aasm:19:8: rest of d not checked
+e0204-import-fn.aasm:22:19: error E0204: { is not closed
+22 | import e "e.dll" {
+   |                   ^
+note: e0204-import-fn.aasm:22:18: opened here
+note: e0204-import-fn.aasm:22:8: rest of e not checked

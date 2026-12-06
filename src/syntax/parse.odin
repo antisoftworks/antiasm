@@ -1007,13 +1007,30 @@ next_declaration :: proc(p: ^Parser) -> bool {
 	return second.kind == .Double_Colon || second.kind == .Ident
 }
 
-// `NAME :: fn "conv"`, the start of an import's line.
+// `NAME :: fn "conv" (params)`, an import's line, and not a function with a
+// convention: after the params and a `-> type`, a function goes on with
+// `-> (`, an attribute, `[`, `{` or `---`; an entry does not.
 @(private = "file")
 import_entry_shape :: proc(p: ^Parser) -> bool {
 	if p.tokens[p.pos + 1].kind != .Double_Colon { return false }
 	third := p.tokens[p.pos + 2]
 	if third.kind != .Ident || text(p, third) != "fn" { return false }
-	return p.tokens[p.pos + 3].kind == .String
+	if p.tokens[p.pos + 3].kind != .String { return false }
+	i := p.pos + 4
+	if p.tokens[i].kind != .Open_Paren { return true }
+	for p.tokens[i].kind != .Close_Paren && p.tokens[i].kind != .End { i += 1 }
+	if p.tokens[i].kind == .End { return true }
+	i += 1
+	if p.tokens[i].kind == .Arrow {
+		if p.tokens[i + 1].kind == .Open_Paren { return false }
+		i += 2
+		if p.tokens[i - 1].kind == .End { return true }
+	}
+	#partial switch p.tokens[i].kind {
+	case .Attr, .Open_Bracket, .Open_Brace, .Dashes:
+		return false
+	}
+	return true
 }
 
 @(private = "file")
