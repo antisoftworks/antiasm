@@ -1,0 +1,39 @@
+fn even frame=40 saved=rbx,rsi
+  x=rbx r=rsi
+  push rbx
+  push rsi
+  sub rsp, 40
+  mov rbx, rcx
+  mov rcx, rbx
+  mov edx, 4294967294
+  mov r8b, 200
+  mov r9w, 65535
+  call probe
+  mov rsi, rax
+  add rsi, rbx
+  mov rax, rsi
+  add rsp, 40
+  pop rsi
+  pop rbx
+  ret
+fn odd frame=32 saved=rbx,rsi,rdi
+  x=rbx r=rsi t=rdi
+  push rbx
+  push rsi
+  push rdi
+  sub rsp, 32
+  mov rbx, rcx
+  mov rdi, rbx
+  mov rcx, rdi
+  mov edx, 4294967294
+  mov r8b, 200
+  mov r9w, 65535
+  call probe
+  mov rsi, rax
+  add rsi, rdi
+  mov rax, rsi
+  add rsp, 32
+  pop rdi
+  pop rsi
+  pop rbx
+  ret

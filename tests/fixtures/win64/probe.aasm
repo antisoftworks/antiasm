@@ -1,0 +1,17 @@
+module probe
+
+probe :: fn(a: u64, b: i32, c: u8, d: u16) -> (r: u64)
+	---
+
+even :: fn(x: u64) -> (r: u64) {
+	call r, probe(x, -2, 200, 0xFFFF)
+	add.wrap r, x
+	ret
+}
+
+odd :: fn(x: u64) -> (r: u64) [t: u64] {
+	mov t, x
+	call r, probe(t, -2, 200, 0xFFFF)
+	add.wrap r, t
+	ret
+}
