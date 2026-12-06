@@ -1,4 +1,4 @@
 # The first fixture: a function that returns the constant 42 to its caller,
 # Windows x64, no arguments, result in EAX. Intel SDM volume 2.
-B8 2A 00 00 00   # mov eax, 42    B8+rd id  MOV r32, imm32 (rd = 0: EAX)
-C3               # ret            C3        near return to the caller
+B8 2A 00 00 00   # mov eax, 42    # B8+rd id  MOV r32, imm32 (rd = 0: EAX)
+C3               # ret            # C3        near return to the caller

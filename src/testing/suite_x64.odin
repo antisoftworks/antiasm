@@ -1,7 +1,8 @@
 // The x64 instruction table and encoder (src/target/x64): byte-exact fixtures
 // for every form and register, the choice between forms, the encodings that
 // do not exist, the table against the SDM's rows, and the flag rules FLAG-2
-// and FLAG-5 of docs/semantics.md.
+// and FLAG-5 of docs/semantics.md; and the independent decoder
+// (src/target/x64/decode), which must read every fixture back.
 package testing
 
 import "core:fmt"
@@ -11,6 +12,7 @@ import "core:strconv"
 import "core:strings"
 
 import "../target/x64"
+import "../target/x64/decode"
 
 add_x64_tests :: proc(suite: ^Suite) {
 	add(suite, "x64.forms", test_x64_forms)
@@ -18,6 +20,9 @@ add_x64_tests :: proc(suite: ^Suite) {
 	add(suite, "x64.rejects", test_x64_rejects)
 	add(suite, "x64.byte-registers", test_x64_byte_registers)
 	add(suite, "x64.prologue", test_x64_prologue)
+	add(suite, "x64.decode.round-trip", test_x64_decode_round_trip)
+	add(suite, "x64.decode.mismatch", test_x64_decode_mismatch)
+	add(suite, "x64.decode.edges", test_x64_decode_edges)
 	add(suite, "tables.cite-matches-encoding", test_tables_cite)
 	add(suite, "tables.flags-per-form", test_tables_flags)
 	add(suite, "tables.no-control-state", test_tables_control_state)
@@ -675,5 +680,191 @@ test_tables_control_state :: proc(t: ^T) {
 
 		flags, loaded := run_for_flags(instruction, 1, 1, RESERVED_BIT)
 		expect(t, loaded && flags & DF_BIT == 0, "%s set DF", form.instruction)
+	}
+}
+
+// Every x64 fixture of encoded instructions: the form fixtures, which hold
+// every form of the table, and the sequences.
+@(private = "file")
+DECODE_FIXTURES := [?]string {
+	"forms/mov.hex",
+	"forms/add.hex",
+	"forms/sub.hex",
+	"forms/push.hex",
+	"forms/pop.hex",
+	"forms/call.hex",
+	"forms/ret.hex",
+	"select.hex",
+	"prologue.hex",
+	"return-constant.hex",
+}
+
+// Why the bytes do not decode, all of them, to the instruction; "" when they
+// do. An immediate is compared in the operand size the decoder found, so
+// "mov al, 255" and "mov al, -1" are the same instruction; the registers fix
+// that size.
+@(private = "file")
+round_trip :: proc(bytes: []byte, mnemonic: x64.Mnemonic, operands: []x64.Operand) -> string {
+	decoded, err := decode.decode(bytes)
+	if err != .None { return fmt.tprintf("does not decode: %v", err) }
+	got := decoded.operands[:decoded.count]
+	if decoded.length != len(bytes) { return fmt.tprintf("%v %v takes %d of the %d bytes", decoded.mnemonic, got, decoded.length, len(bytes)) }
+	same := decoded.mnemonic == mnemonic && len(got) == len(operands)
+	for operand, i in operands {
+		if !same { break }
+		same = same_operand(got[i], operand, decoded.size)
+	}
+	if !same { return fmt.tprintf("decodes to %v %v (%d bits)", decoded.mnemonic, got, decoded.size) }
+	return ""
+}
+
+@(private = "file")
+same_operand :: proc(decoded, want: x64.Operand, size: int) -> bool {
+	switch d in decoded {
+	case x64.Register:
+		w, is := want.(x64.Register)
+		return is && d == w
+	case x64.Rip_Relative:
+		w, is := want.(x64.Rip_Relative)
+		return is && d == w
+	case x64.Immediate:
+		w, is := want.(x64.Immediate)
+		mask := ~u64(0) >> uint(64 - size)
+		return is && u64(d) & mask == u64(w) & mask
+	}
+	return false
+}
+
+// AA-2.6: every fixture line decodes, all its bytes, to the instruction its
+// comment names.
+@(private = "file")
+test_x64_decode_round_trip :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	decoded := 0
+	for file in DECODE_FIXTURES {
+		lines, ok := read_x64_fixture(t, file)
+		if !ok { return }
+		for line in lines {
+			problem := round_trip(line.bytes, line.mnemonic, line.operands)
+			expect(t, problem == "", "%s:%d: %s %s", file, line.line, hex(line.bytes), problem)
+			decoded += 1
+		}
+	}
+	expect(t, decoded > len(x64.FORMS), "only %d lines decoded", decoded)
+}
+
+// A decoding that differs from the fixture in any part fails the round trip.
+@(private = "file")
+test_x64_decode_mismatch :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	Wrong :: struct {
+		bytes: string,
+		text:  string,
+	}
+	wrongs := []Wrong {
+		{"89 C8", "mov eax, edx"}, // another register
+		{"89 C8", "mov ecx, eax"}, // the operands swapped
+		{"89 C8", "mov ax, cx"}, // another size
+		{"89 C8", "add eax, ecx"}, // another mnemonic
+		{"89 C8", "mov eax"}, // fewer operands
+		{"C3", "ret rax"}, // more
+		{"B0 05", "mov al, 6"}, // another immediate
+		{"B0 05", "mov al, cl"}, // a register for an immediate
+		{"48 B8 FF FF FF FF 00 00 00 00", "mov rax, -1"}, // the same in 32 bits, not in 64
+		{"FF 15 08 00 00 00", "call [rip + 4]"}, // another displacement
+		{"FF 15 08 00 00 00", "call rax"}, // a register for memory
+		{"FF D0", "call [rip]"}, // memory for a register
+		{"89 C8 C3", "mov eax, ecx"}, // a byte left over
+		{"89", "mov eax, ecx"}, // too few bytes
+	}
+	for wrong in wrongs {
+		bytes, _, parsed := parse_hex(wrong.bytes)
+		mnemonic, operands, problem := parse_x64(wrong.text)
+		if !expect(t, parsed && problem == "", "%q, %q: %s", wrong.bytes, wrong.text, problem) { continue }
+		expect(t, round_trip(bytes, mnemonic, operands) != "", "%s passed as %q", wrong.bytes, wrong.text)
+	}
+}
+
+// The SDM's rules at the edges of the rows: prefixes, REX, the sizes they
+// give, memory, and the bytes the decoder refuses.
+@(private = "file")
+test_x64_decode_edges :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	Edge :: struct {
+		bytes: string,
+		text:  string, // the instruction, or "" when want is an error
+		size:  int,
+		want:  decode.Error,
+	}
+	edges := []Edge {
+		// A REX followed by another prefix is ignored, and of two REX the
+		// last counts (2.2.1).
+		{"48 66 89 C8", "mov ax, cx", 16, .None},
+		{"41 48 89 C8", "mov rax, rcx", 64, .None},
+		// REX.W wins over 66 (2.2.1.2); REX.X has no index to extend.
+		{"66 48 89 C8", "mov rax, rcx", 64, .None},
+		{"4A 89 C8", "mov rax, rcx", 64, .None},
+		// Byte operations: 66 and REX.W do not change their size; any REX
+		// makes 4 to 7 SPL to DIL.
+		{"66 88 C8", "mov al, cl", 8, .None},
+		{"48 88 C8", "mov al, cl", 8, .None},
+		{"40 B4 01", "mov spl, 1", 8, .None},
+		{"B4 01", "mov ah, 1", 8, .None},
+		// Rows of the same opcodes at other sizes.
+		{"C7 C0 01 00 00 00", "mov eax, 1", 32, .None},
+		{"66 C7 C0 01 00", "mov ax, 1", 16, .None},
+		{"B8 FF FF FF FF", "mov eax, 0xFFFFFFFF", 32, .None},
+		{"66 50", "push ax", 16, .None},
+		{"66 41 58", "pop r8w", 16, .None},
+		{"48 50", "push rax", 64, .None},
+		{"66 48 5D", "pop rbp", 64, .None},
+		{"48 FF D0", "call rax", 64, .None},
+		// [rip + disp32] in any r/m, before an immediate; REX.B does not
+		// change it (2.2.1.6).
+		{"89 05 08 00 00 00", "mov [rip + 8], eax", 32, .None},
+		{"81 05 F8 FF FF FF 01 00 00 00", "add [rip - 8], 1", 32, .None},
+		{"41 FF 15 00 00 00 00", "call [rip]", 64, .None},
+		// Bytes that end too soon.
+		{"", "", 0, .Truncated},
+		{"66", "", 0, .Truncated},
+		{"48", "", 0, .Truncated},
+		{"89", "", 0, .Truncated},
+		{"FF 15 00 00", "", 0, .Truncated},
+		{"B8 01 00", "", 0, .Truncated},
+		{"48 B8 01 00 00 00 00 00 00", "", 0, .Truncated},
+		// More than 15 bytes (2.3.11).
+		{"66 66 66 66 66 66 66 66 66 66 66 66 66 66 66", "", 0, .Too_Long},
+		{"66 66 66 66 66 66 66 66 66 66 66 66 66 66 89 C8", "", 0, .Too_Long},
+		{"40 40 40 40 40 40 40 40 40 40 40 B8 01 00 00 00", "", 0, .Too_Long},
+		// Not among the rows: another opcode, prefix or digit, other
+		// addressing, and near branches with 66.
+		{"90", "", 0, .Not_Decoded},
+		{"F3 C3", "", 0, .Not_Decoded},
+		{"83 C8 01", "", 0, .Not_Decoded},
+		{"80 F8 01", "", 0, .Not_Decoded},
+		{"C7 C8 01 00 00 00", "", 0, .Not_Decoded},
+		{"FF D8", "", 0, .Not_Decoded},
+		{"89 45 08", "", 0, .Not_Decoded},
+		{"89 04 24", "", 0, .Not_Decoded},
+		{"89 00", "", 0, .Not_Decoded},
+		{"66 FF D0", "", 0, .Not_Decoded},
+		{"66 C3", "", 0, .Not_Decoded},
+	}
+	for edge in edges {
+		bytes: []byte
+		if edge.bytes != "" {
+			parsed: bool
+			bytes, _, parsed = parse_hex(edge.bytes)
+			if !expect(t, parsed, "%q: bad bytes", edge.bytes) { continue }
+		}
+		decoded, err := decode.decode(bytes)
+		if edge.want != .None {
+			expect(t, err == edge.want, "%s: %v, not %v", edge.bytes, err, edge.want)
+			continue
+		}
+		mnemonic, operands, problem := parse_x64(edge.text)
+		if !expect(t, problem == "", "%q: %s", edge.text, problem) { continue }
+		problem = round_trip(bytes, mnemonic, operands)
+		expect(t, problem == "" && decoded.size == edge.size, "%s as %q: %s, %d bits", edge.bytes, edge.text, problem, decoded.size)
 	}
 }
