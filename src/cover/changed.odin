@@ -71,8 +71,10 @@ mark_inserted :: proc(a, b: []string, inserted: []bool) {
 	most := len(a) + len(b)
 	furthest := make([]int, 2 * most + 2)
 	before := make([dynamic][]int)
+	// Taking all of a out and putting all of b in is len(a) + len(b) edits,
+	// so the search ends at the end of both by then.
 	edits := 0
-	search: for ; edits <= most; edits += 1 {
+	search: for ;; edits += 1 {
 		append(&before, slice.clone(furthest[most - edits:most + edits + 1]))
 		for k := -edits; k <= edits; k += 2 {
 			x := furthest[most + k + 1] if goes_down(furthest, most, k, edits) else furthest[most + k - 1] + 1

@@ -163,9 +163,13 @@ scan_path :: proc(root, path: string, exclusions: ^map[string][]Exclusion) -> (p
 // src/ or cmd/, toolchain.lock or the compiler changed.
 @(private = "file")
 build_aasm :: proc(options: Options, pin: toolchain.Pin) -> (exe, problem: string) {
-	compiler: string
-	if compiler, problem = toolchain.compiler(pin); problem != "" { return }
-	if err := os.make_directory_all(options.build); err != nil && !os.is_directory(options.build) { return "", fmt.tprintf("cannot make %s: %v", options.build, err) }
+	compiler, compiler_sha256: string
+	if compiler, compiler_sha256, problem = toolchain.compiler(pin); problem != "" { return }
+	// Made only when it is not there: an existing folder is an error of
+	// make_directory_all on some systems and not on others.
+	if !os.is_directory(options.build) {
+		if err := os.make_directory_all(options.build); err != nil { return "", fmt.tprintf("cannot make %s: %v", options.build, err) }
+	}
 	lock_path := toolchain.path_of(options.root, "toolchain.lock")
 	lock, err := os.read_entire_file(lock_path, context.temp_allocator)
 	if err != nil { return "", fmt.tprintf("cannot read %s: %v", lock_path, err) }
@@ -173,7 +177,7 @@ build_aasm :: proc(options: Options, pin: toolchain.Pin) -> (exe, problem: strin
 	folders := make([dynamic]string, context.temp_allocator)
 	source_folders(toolchain.path_of(options.root, "src"), &folders)
 	source_folders(toolchain.path_of(options.root, "cmd"), &folders)
-	key := fmt.tprintf("%s -debug -o:minimal %s", pin.platforms["windows-amd64"].exe_sha256, toolchain.sha256_hex(lock))
+	key := fmt.tprintf("%s -debug -o:minimal %s", compiler_sha256, toolchain.sha256_hex(lock))
 
 	exe = toolchain.path_of(options.build, "aasm.exe")
 	os.unset_env("ODIN_ROOT") // the compiler reads base and core from its own folder

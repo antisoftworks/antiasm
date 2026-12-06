@@ -12,8 +12,9 @@
 // switch's comparisons are why the lines of its cases jump. The `if` in
 // sum_even picks a value with no jump, and the one in spin never jumps over
 // its body. With "child" it starts itself, or with a path the program there,
-// with the argument "version" (the default case here), as a second
-// program, and waits for it. With "access" the program writes through a
+// with the argument "version" (the default case here) or the one after the
+// path, as a second program, and waits for it. With "call" and an address in
+// hex it calls that address, where there is no code. With "access" the program writes through a
 // nil pointer at the line marked "faults", with "trap" it stops at the line
 // marked "traps", with "unwind" it reads through nil in read_flag, in code
 // moved into the stubs, and its handler says whether Windows had unwind data
@@ -24,6 +25,7 @@ package known
 import "base:intrinsics"
 import "core:fmt"
 import "core:os"
+import "core:strconv"
 import win "core:sys/windows"
 
 // Called on a second thread, so its breakpoints are reached there.
@@ -143,9 +145,14 @@ main :: proc() { // ran
 		}
 		child: win.PROCESS_INFORMATION // not run
 		program := os.args[2] if len(os.args) > 2 else os.args[0] // not run, jumps never
-		command := win.utf8_to_wstring(fmt.tprintf("\"%s\" version", program)) // not run
+		argument := os.args[3] if len(os.args) > 3 else "version" // not run, jumps never
+		command := win.utf8_to_wstring(fmt.tprintf("\"%s\" %s", program, argument)) // not run
 		win.CreateProcessW(nil, command, nil, nil, true, win.CREATE_NO_WINDOW, nil, nil, &startup, &child) // not run
 		win.WaitForSingleObject(child.hProcess, win.INFINITE) // not run, jumps one way
+	case "call":
+		address, _ := strconv.parse_u64_of_base(os.args[2], 16) // not run
+		target := transmute(proc "contextless" ())uintptr(address)
+		target() // not run, jumps one way
 	case:
 		value := 10 // ran
 		thread := win.CreateThread(nil, 0, on_thread, &value, 0, nil) // ran

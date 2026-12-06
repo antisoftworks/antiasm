@@ -53,6 +53,7 @@ Fault :: enum u8 {
 	Read_Child_Code, // reading the code of a program it starts, which fails when its image is smaller
 	Put_Back_Code, // putting a moved jump's instructions back in the image, after a fault in the stubs
 	Put_Back_Registers, // moving the thread that faulted there back onto the instruction in the image
+	Terminate, // ending the traced program at the time limit
 }
 Faults :: bit_set[Fault;u16]
 
@@ -153,11 +154,6 @@ NOT_GATED :: "src/testing/suite_"
 // fails once all ran, until the file is taken off (docs/DECISIONS.md D21).
 // The lines a change makes count all their branches, here too.
 BRANCHES_OWED := [?]string {
-	"src/cover/changed.odin",
-	"src/cover/command.odin",
-	"src/cover/marker.odin",
-	"src/cover/report.odin",
-	"src/cover/trace_windows.odin",
 	"src/debug/pdb/lines.odin",
 	"src/debug/pdb/msf.odin",
 	"src/format/pe/pe.odin",
@@ -310,8 +306,9 @@ collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclus
 		missed := make([dynamic]Line_Range)
 		missed_branches := make([dynamic]Missed_Branch)
 		last_counted: u32 // the line before this one with code, 0 when it does not count
+		changed_here := changed.lines[path] // nil when every line counts
 		for state in lines {
-			if changed.only && !changed.lines[path][state.line] {
+			if changed.only && !changed_here[state.line] {
 				last_counted = 0 // a range does not run across it
 				continue
 			}

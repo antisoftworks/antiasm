@@ -326,6 +326,10 @@ test_changed_wrong_base :: proc(t: ^T) {
 	no_lock := path_of(root, "src")
 	code, out, errors := run_cover(t, "--root", root, "--changed", no_lock)
 	expect(t, code == cover.EXIT_USAGE && out == "" && strings.contains(errors, "there is no toolchain.lock in "), "exit %d: %q %q", code, out, errors)
+	// A path longer than Windows takes has no absolute form.
+	long := strings.repeat("a", 40_000, context.temp_allocator)
+	code, out, errors = run_cover(t, "--root", root, "--changed", long)
+	expect(t, code == cover.EXIT_USAGE && out == "" && strings.contains(errors, "there is no toolchain.lock in \"aaaa"), "exit %d: %q", code, out)
 	code, out, errors = run_cover(t, "--root", root, "--changed", root)
 	expect(t, code == cover.EXIT_USAGE && out == "" && strings.contains(errors, "is this repository, not a copy from before the change"), "exit %d: %q %q", code, out, errors)
 	code, out, errors = run_cover(t, "--root", root, "--changed")

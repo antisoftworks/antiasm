@@ -59,15 +59,16 @@ find_root :: proc(from: string, allocator := context.allocator) -> (root: string
 	}
 }
 
-// The compiler of toolchain.lock for this system. A program with another
-// hash is not run: problem then says why, in the temp allocator.
-compiler :: proc(pin: Pin) -> (path: string, problem: string) {
+// The compiler of toolchain.lock for this system, and its SHA-256, which a
+// build's inputs name. A program with another hash is not run: problem then
+// says why, in the temp allocator.
+compiler :: proc(pin: Pin) -> (path, sha256, problem: string) {
 	entry, has_entry := pin.platforms["windows-amd64"]
-	if !has_entry { return "", "toolchain.lock has no compiler for windows-amd64" }
+	if !has_entry { return "", "", "toolchain.lock has no compiler for windows-amd64" }
 	path = path_of(folder(context.temp_allocator), entry.exe)
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != nil { return "", fmt.tprintf("the locked compiler is missing: %s (rune tools/toolchain.rune fetch, see docs/building.md)", path) }
+	if err != nil { return "", "", fmt.tprintf("the locked compiler is missing: %s (rune tools/toolchain.rune fetch, see docs/building.md)", path) }
 	got := sha256_hex(data)
-	if got != entry.exe_sha256 { return "", fmt.tprintf("%s is not the locked compiler\nexpected: %s\nactual:   %s", path, entry.exe_sha256, got) }
-	return path, ""
+	if got != entry.exe_sha256 { return "", "", fmt.tprintf("%s is not the locked compiler\nexpected: %s\nactual:   %s", path, entry.exe_sha256, got) }
+	return path, got, ""
 }
