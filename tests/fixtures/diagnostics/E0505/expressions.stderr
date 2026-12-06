@@ -1,0 +1,6 @@
+expressions.aasm:4:6: error E0505: the destination of mov must be a register
+4 |     mov r + 1, a
+  |         ^^^^^
+expressions.aasm:5:6: error E0505: the destination of mov must be a register
+5 |     mov r * 2, a
+  |         ^^^^^

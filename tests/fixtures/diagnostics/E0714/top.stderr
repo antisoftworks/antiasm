@@ -1,0 +1,6 @@
+top.aasm:6:9: error E0714: region N is not a ptr parameter or a data name
+6 |     #reads N
+  |            ^
+top.aasm:7:10: error E0714: region f is not a ptr parameter or a data name
+7 |     #writes f
+  |             ^

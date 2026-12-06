@@ -1,0 +1,12 @@
+near.aasm:4:2: error E0510: unknown operation adx
+4 |     adx r, a
+  |     ^^^
+maybe: replace 4:2-4:5 with "add"
+4 |     add r, a
+  |     +++
+near.aasm:5:2: error E0510: unknown operation mvx
+5 |     mvx r, a
+  |     ^^^
+near.aasm:6:2: error E0510: unknown operation axx
+6 |     axx r, a
+  |     ^^^

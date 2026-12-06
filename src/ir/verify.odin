@@ -33,21 +33,20 @@ path :: proc(diagnostics: ^[dynamic]syntax.Diagnostic, f: Function) {
 		written[i] = true
 	}
 	start := syntax.Note{f.span, "the path starts here"}
-	read :: proc(diagnostics: ^[dynamic]syntax.Diagnostic, f: Function, written, reported: []bool, start: syntax.Note, o: Operand) {
-		r, is_reg := o.value.(Reg)
-		if !is_reg || written[r] || reported[r] { return }
+	read :: proc(diagnostics: ^[dynamic]syntax.Diagnostic, f: Function, written, reported: []bool, start: syntax.Note, r: Reg, span: Span) {
+		if written[r] || reported[r] { return }
 		reported[r] = true
-		d := syntax.diagnostic(.E0524, o.span, {{"name", f.registers[r].name}})
+		d := syntax.diagnostic(.E0524, span, {{"name", f.registers[r].name}})
 		d.notes = slice.clone([]syntax.Note{start})
 		append(diagnostics, d)
 	}
 	for ins in f.body {
-		if ins.op == .Add || ins.op == .Sub { read(diagnostics, f, written, reported, start, ins.dests[0]) }
+		if ins.op == .Add || ins.op == .Sub { read(diagnostics, f, written, reported, start, ins.dests[0].reg, ins.dests[0].span) }
 		for o in ins.sources {
-			read(diagnostics, f, written, reported, start, o)
+			if r, is_reg := o.value.(Reg); is_reg { read(diagnostics, f, written, reported, start, r, o.span) }
 		}
-		for o in ins.dests {
-			written[o.value.(Reg)] = true
+		for d in ins.dests {
+			written[d.reg] = true
 		}
 		if ins.op != .Ret { continue }
 		for i in f.params ..< f.params + f.results {

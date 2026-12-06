@@ -1,0 +1,24 @@
+module inferred
+
+reads_both :: fn(a: ptr, b: ptr)
+	#reads a, b
+	---
+
+passes :: fn(p: ptr, q: ptr) {
+	call reads_both(p, q)
+	ret
+}
+
+only_p :: fn(p: ptr, q: ptr)
+	#reads p
+	{
+	call passes(p, q)
+	ret
+}
+
+anything :: fn(p: ptr)
+	#reads any
+	{
+	call passes(p, p)
+	ret
+}

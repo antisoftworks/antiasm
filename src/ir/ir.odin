@@ -12,6 +12,8 @@
 // part of E0905 away.
 package ir
 
+import "base:intrinsics"
+
 import "../syntax"
 
 Span :: syntax.Span
@@ -93,14 +95,25 @@ Immediate :: struct {
 	bits: u64,
 }
 
-Value :: union {
+// Every operand is a register or an immediate: Value has no nil, and code that
+// has ruled out a register reads the immediate without asking again (the
+// interpreter's read, the Win64 lowering's operand). A third kind stops the
+// build here, so that code is looked at.
+Value :: union #no_nil {
 	Reg,
 	Immediate,
 }
+#assert(intrinsics.type_union_variant_count(Value) == 2, "a value not a register is no longer always an immediate")
 
 Operand :: struct {
 	value: Value,
 	span:  Span,
+}
+
+// What an instruction writes: always a register.
+Dest :: struct {
+	reg:  Reg,
+	span: Span,
 }
 
 Op :: enum u8 {
@@ -125,7 +138,7 @@ Policy :: enum u8 {
 Instruction :: struct {
 	op:      Op,
 	policy:  Policy,
-	dests:   []Operand, // registers only
+	dests:   []Dest,
 	sources: []Operand,
 	callee:  int, // call: the index of the function in Module.functions
 	span:    Span, // the whole line

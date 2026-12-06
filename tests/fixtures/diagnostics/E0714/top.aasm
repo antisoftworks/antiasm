@@ -1,0 +1,8 @@
+module top
+
+N :: u64 1
+
+f :: fn(p: ptr)
+	#reads N
+	#writes f
+	---
