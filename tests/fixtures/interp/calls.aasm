@@ -1,0 +1,25 @@
+module calls
+
+bump :: fn(x: u8) -> (y: u8) {
+	mov y, x
+	add.wrap y, 100
+	ret
+}
+
+twice :: fn(x: u8) -> (y: u8) [once: u8] {
+	call (once), bump(x)
+	call (y), bump(once)
+	ret
+}
+
+forever :: fn() {
+	call forever()
+	ret
+}
+
+outside :: fn(p: ptr) ---
+
+reach :: fn(p: ptr) {
+	call outside(p)
+	ret
+}
