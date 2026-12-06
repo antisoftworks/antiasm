@@ -38,6 +38,7 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "cover.command.no-compiler", test_command_no_compiler)
 	add(suite, "cover.command.build-folder", test_command_build_folder)
 	add(suite, "cover.command.build-fails", test_command_build_fails)
+	add(suite, "cover.command.nothing-counted", test_command_nothing_counted)
 	add(suite, "cover.command.unreadable", test_command_unreadable)
 	add(suite, "cover.command.this-repository", test_command_this_repository)
 	add(suite, "toolchain.compiler.refused", test_compiler_refused)
@@ -45,6 +46,8 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "toolchain.pin.refused", test_pin_refused)
 	add(suite, "process.command-line", test_command_line)
 	add(suite, "process.run.time-limit", test_run_time_limit)
+	add(suite, "process.run.no-capture", test_run_no_capture)
+	add(suite, "process.run.output-unread", test_run_output_unread)
 }
 
 // Markers.
@@ -256,6 +259,7 @@ test_report_exit_status :: proc(t: ^T) {
 		{lines = 3, hit = 3, exit_code = 1},
 		{lines = 3, hit = 3, timed_out = true},
 		{lines = 3, hit = 3, crashed = true},
+		{lines = 0, hit = 0},
 	}
 	for c in cases {
 		expect(t, cover.exit_status(c) == 1, "%v exits with 0", c)
@@ -457,9 +461,9 @@ refused :: proc(t: ^T, ran: Ran, code: int, message: string) {
 
 @(private = "file")
 test_command_arguments :: proc(t: ^T) {
-	options, problem := cover.parse_arguments({"cover.", "--json", "--budget", "0", "--files", `src\cover\`, "--files", "cmd/aasm", "--root", "x"})
+	options, problem := cover.parse_arguments({"cover.", "--json", "--budget", "0", "--files", `src\cover\`, "--files", "cmd/aasm", "--files", "./src", "--files", "src/../cmd", "--root", "x"})
 	expect(t, problem == "" && options.filter == "cover." && options.json && options.budget == 0 && options.root == "x", "%v %q", options, problem)
-	expect(t, slice.equal(options.files, []string{"src/cover", "cmd/aasm"}), "files %v", options.files)
+	expect(t, slice.equal(options.files, []string{"src/cover", "cmd/aasm", "src", "cmd"}), "files %v", options.files)
 	options, problem = cover.parse_arguments({})
 	expect(t, problem == "" && options.filter == "" && !options.json && options.budget == cover.DEFAULT_BUDGET && options.root == ".", "%v %q", options, problem)
 	expect(t, slice.equal(options.files, []string{"src", "cmd"}), "files %v", options.files)
@@ -472,6 +476,11 @@ test_command_arguments :: proc(t: ^T) {
 		{"--budget -1", `--budget takes a number of bytes, not "-1"`},
 		{"--fast", `unknown option "--fast" (aasm help)`},
 		{"a b", "aasm cover takes one filter"},
+		{"--files .", `--files takes a file or folder under the root, such as src/cover, not "."`},
+		{"--files src/..", `--files takes a file or folder under the root, such as src/cover, not "src/.."`},
+		{"--files ../antiasm", `--files takes a file or folder under the root, such as src/cover, not "../antiasm"`},
+		{"--files /src", `--files takes a file or folder under the root, such as src/cover, not "/src"`},
+		{`--files C:\src`, `--files takes a file or folder under the root, such as src/cover, not "C:\\src"`},
 	}
 	for w in wrong {
 		args := strings.fields(w[0], context.temp_allocator)
@@ -516,14 +525,14 @@ test_command_wrong_marker :: proc(t: ^T) {
 	if !made { return }
 	refused(t, cover_command(t, "--root", root), cover.EXIT_FAILED, `src/b/b.odin:2: unknown reason "too hard"`)
 }
-
+// An environment variable as it was before a test set it.
 // The toolchain folder as it was before a test set it.
 @(private = "file")
-restore_toolchain :: proc(old: string) {
+restore_env :: proc(name, old: string) {
 	if old == "" {
-		os.unset_env("ANTIASM_TOOLCHAIN")
+		os.unset_env(name)
 	} else {
-		os.set_env("ANTIASM_TOOLCHAIN", old)
+		os.set_env(name, old)
 	}
 }
 
@@ -534,7 +543,7 @@ test_command_no_compiler :: proc(t: ^T) {
 	if !made { return }
 	old := os.get_env("ANTIASM_TOOLCHAIN", context.temp_allocator)
 	os.set_env("ANTIASM_TOOLCHAIN", path_of(root, "no-toolchain"))
-	defer restore_toolchain(old)
+	defer restore_env("ANTIASM_TOOLCHAIN", old)
 	refused(t, cover_command(t, "--root", root), cover.EXIT_FAILED, "the locked compiler is missing: ")
 }
 
@@ -558,6 +567,19 @@ test_command_build_fails :: proc(t: ^T) {
 	root, made := small_root(t, "build-fails", {"cmd/aasm/main.odin", "package main\n\nmain :: proc() { not_declared() }\n"})
 	if !made { return }
 	refused(t, cover_command(t, "--root", root), cover.EXIT_FAILED, "failed with")
+}
+
+// A folder with no code in the image counts nothing, and that does not pass.
+@(private = "file")
+test_command_nothing_counted :: proc(t: ^T) {
+	if ODIN_OS != .Windows {
+		skip(t, "the locked compiler is checked on Windows x64")
+		return
+	}
+	root, made := small_root(t, "nothing-counted", {"docs/notes.md", "notes\n"})
+	if !made { return }
+	ran := cover_command(t, "--root", root, "--files", "docs")
+	expect(t, ran.code == cover.EXIT_FAILED && strings.has_prefix(ran.out, "cover: no lines with code in 0 files, 0 excluded\n"), "exit %d\n%s%s", ran.code, ran.out, ran.errors)
 }
 
 // A folder, a source and toolchain.lock that cannot be read, each in turn.
@@ -630,7 +652,7 @@ test_build_refused :: proc(t: ^T) {
 	}
 	missing := path_of(t.root, "build", "no-such-compiler.exe")
 	problem := toolchain.build({missing}, path_of(t.root, "build", "never.exe"), "key")
-	expect(t, problem == fmt.tprintf("could not start %s", missing), "%q", problem)
+	expect(t, problem == fmt.tprintf("could not run %s", missing), "%q", problem)
 
 	// A build that succeeds into a folder that is not there leaves no stamp.
 	product := path_of(t.root, "build", "no-such-folder", "x.exe")
@@ -666,6 +688,34 @@ test_run_time_limit :: proc(t: ^T) {
 	expect(t, started && result.timed_out, "started %v, timed out %v", started, result.timed_out)
 }
 
+// With no folder for what it writes, a program is not started.
+@(private = "file")
+test_run_no_capture :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	old := os.get_env("TMP", context.temp_allocator)
+	os.set_env("TMP", path_of(t.root, "build", "no-such-folder"))
+	_, started := process.run({k.exe}, 30_000, context.temp_allocator)
+	restore_env("TMP", old)
+	expect(t, !started, "started with no folder for its output")
+}
+
+// What a program wrote, which cannot be read with no memory, is an error,
+// never an empty output.
+@(private = "file")
+test_run_output_unread :: proc(t: ^T) {
+	k, built := known(t)
+	if !built { return }
+	failing := Failing_Allocator{backing = context.temp_allocator}
+	_, ok := process.run({k.exe}, 30_000, failing_allocator(&failing))
+	expect(t, !ok, "its output was read with no memory")
+
+	_, err := cover.trace({k.exe}, {}, 30_000, failing_allocator(&failing))
+	expect(t, err == .Cannot_Read_Output, "error %v", err)
+	_, err = cover.trace({k.exe}, {{0x1000, 1}}, 30_000, failing_allocator(&failing))
+	expect(t, err == .Out_Of_Memory, "error %v", err)
+}
+
 // The compiler's checks, from toolchain.lock to the file's hash.
 @(private = "file")
 test_compiler_refused :: proc(t: ^T) {
@@ -677,7 +727,7 @@ test_compiler_refused :: proc(t: ^T) {
 	if !made { return }
 	old := os.get_env("ANTIASM_TOOLCHAIN", context.temp_allocator)
 	os.set_env("ANTIASM_TOOLCHAIN", root)
-	defer restore_toolchain(old)
+	defer restore_env("ANTIASM_TOOLCHAIN", old)
 	pin.platforms = make(map[string]toolchain.Platform_Pin, context.temp_allocator)
 	pin.platforms["windows-amd64"] = {exe = "odin.exe", exe_sha256 = "00"}
 	_, problem = toolchain.compiler(pin)

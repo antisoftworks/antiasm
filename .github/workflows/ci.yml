@@ -73,6 +73,7 @@ jobs:
         run: build\aasm.exe version && build\aasm.exe test
         shell: cmd
 
-      - name: aasm cover covers itself
-        run: build\aasm.exe cover cover. --files src/cover --budget 0
+      # The product packages, at 100% of their lines (docs/QUALITY.md).
+      - name: aasm cover
+        run: build\aasm.exe cover --files src/cover --files src/process --files src/toolchain --files cmd --budget 0
         shell: cmd

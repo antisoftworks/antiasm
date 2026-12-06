@@ -6,6 +6,7 @@ package cover
 import "core:fmt"
 import "core:io"
 import "core:os"
+import "core:path/slashpath"
 import "core:strconv"
 import "core:strings"
 
@@ -48,7 +49,11 @@ parse_arguments :: proc(args: []string) -> (options: Options, problem: string) {
 				if !ok || budget < 0 { return {}, fmt.tprintf("--budget takes a number of bytes, not %q", value) }
 				options.budget = budget
 			case "--files":
-				append(&files, strings.trim_right(forward(value), "/"))
+				path := slashpath.clean(forward(value), context.temp_allocator)
+				if path == "." || path == ".." || strings.has_prefix(path, "../") || slashpath.is_abs(path) || strings.contains_rune(path, ':') {
+					return {}, fmt.tprintf("--files takes a file or folder under the root, such as src/cover, not %q", value)
+				}
+				append(&files, path)
 			case:
 				options.root = value
 			}

@@ -51,7 +51,7 @@ build :: proc(command: []string, product, key: string) -> (problem: string) {
 	os.remove(stamp)
 
 	result, ok := process.run(command, BUILD_TIMEOUT_MS, context.temp_allocator)
-	if !ok { return fmt.tprintf("could not start %s", command[0]) }
+	if !ok { return fmt.tprintf("could not run %s", command[0]) }
 	if result.timed_out || result.code != 0 { return fmt.tprintf("building %s failed with %d\n%s", product, result.code, result.output) }
 	if os.write_entire_file(stamp, key) != nil { return fmt.tprintf("cannot write %s", stamp) }
 	return

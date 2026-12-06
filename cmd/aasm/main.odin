@@ -44,8 +44,10 @@ dispatch :: proc(args: []string) -> int {
 		fmt.eprintln(USAGE)
 		return testing.EXIT_USAGE
 	}
+	// The built-in lock is the repository's, which toolchain.pin reads, so only
+	// memory can fail here.
 	pin, ok := toolchain.parse_pin(LOCK, context.temp_allocator)
-	if !ok { return usage_error("the built-in toolchain.lock cannot be read") }
+	if !ok { return usage_error("the built-in toolchain.lock cannot be read") } // cover: off (allocation failure)
 
 	switch args[0] {
 	case "version", "--version":
@@ -88,6 +90,11 @@ test_command :: proc(args: []string, pin: toolchain.Pin) -> int {
 		}
 	}
 
+	// The tests run this program as a person runs it. Windows names its own
+	// program to it in all cases; only memory for the name can fail.
+	exe, err := os.get_executable_path(context.temp_allocator)
+	if err != nil { return usage_error(fmt.tprintf("cannot find this program: %v", err)) } // cover: off (allocation failure)
+
 	suite: testing.Suite
 	defer testing.destroy(&suite)
 	testing.add_bootstrap_tests(&suite)
@@ -112,8 +119,6 @@ test_command :: proc(args: []string, pin: toolchain.Pin) -> int {
 		return testing.EXIT_OK
 	}
 
-	exe, err := os.get_executable_path(context.temp_allocator)
-	if err != nil { return usage_error(fmt.tprintf("cannot find this program: %v", err)) }
 	base := testing.T{root = found, exe = exe, pin = pin, version = VERSION}
 	return testing.run(suite, filter, base, os.to_stream(os.stdout))
 }

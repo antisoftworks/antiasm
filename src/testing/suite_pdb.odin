@@ -254,18 +254,18 @@ test_pdb_out_of_memory :: proc(t: ^T) {
 	fail(t, "the read needs more than 1000 allocations")
 }
 
-@(private = "file")
+@(private)
 Failing_Allocator :: struct {
 	backing: mem.Allocator,
 	left:    int, // allocations before they fail
 }
 
-@(private = "file")
+@(private)
 failing_allocator :: proc(f: ^Failing_Allocator) -> mem.Allocator {
 	return {procedure = failing_allocator_proc, data = f}
 }
 
-@(private = "file")
+@(private)
 failing_allocator_proc :: proc(
 	data: rawptr,
 	mode: mem.Allocator_Mode,

@@ -1,10 +1,13 @@
 // Runs a program under the Windows debug API with a one-time breakpoint (an
 // INT3 byte) on given addresses of its image, and records which were reached.
 // Each breakpoint puts its byte back the first time it is reached, so a line
-// costs one stop however often it runs. Only this program is debugged, not
-// the programs it starts, and it runs hidden, in a job (src/process).
+// costs one stop however often it runs. The programs it starts are debugged
+// too, and those that run the same image get the same breakpoints: the tests
+// run aasm itself as a program. Everything runs hidden, in a job (src/process).
 package cover
 
+import "core:os"
+import "core:slice"
 import win "core:sys/windows"
 import "core:time"
 
@@ -101,102 +104,132 @@ foreign kernel32 {
 	FlushInstructionCache  :: proc(process: win.HANDLE, base: rawptr, size: uint) -> win.BOOL ---
 }
 
+
+// A process being debugged.
+@(private = "file")
+Debuggee :: struct {
+	process:      win.HANDLE, // the debug API's, closed by it
+	base:         u64, // where its image is loaded
+	ours:         bool, // it runs the traced image, so it has the breakpoints
+	original:     []byte, // the byte under each breakpoint
+	threads:      map[u32]win.HANDLE,
+	loader_break: bool, // the loader's own breakpoint was passed
+}
+
 @(private = "file")
 Debugger :: struct {
-	child:       process.Child,
-	points:      []Breakpoint,
-	original:    []byte, // the byte under each breakpoint
-	trace:       ^Trace,
-	base:        u64, // where the image is loaded
-	threads:     map[u32]win.HANDLE,
-	loader_break: bool, // the loader's own breakpoint was passed
-	exited:      bool,
+	root:      u32, // the traced program's process id
+	code:      []byte, // its code from the first breakpoint to the end of the last run
+	points:    []Breakpoint,
+	trace:     ^Trace,
+	debuggees: map[u32]^Debuggee,
+	exited:    bool, // the traced program ended
 }
 
 // Runs command with a one-time breakpoint at each of points (by rva, each once)
-// of its image, and stops it after timeout_ms.
+// of its image, and stops it after timeout_ms, however many debug events it
+// makes.
 trace :: proc(command: []string, points: []Breakpoint, timeout_ms: u32, allocator := context.allocator) -> (result: Trace, err: Trace_Error) {
+	// One block for both, so it is all or nothing.
+	flags, alloc_err := make([]bool, 2 * len(points), allocator)
+	if alloc_err != nil { return {}, .Out_Of_Memory }
+	result.hit, result.trap = flags[:len(points)], flags[len(points):]
+
 	child, started := process.start(command, true)
-	if !started { return {}, .Cannot_Start }
+	if !started {
+		delete(flags, allocator)
+		return {}, .Cannot_Start
+	}
 	defer process.close(&child)
 	win.ResumeThread(child.thread)
 
-	result.hit = make([]bool, len(points), allocator)
-	result.trap = make([]bool, len(points), allocator)
 	d := Debugger {
-		child    = child,
-		points   = points,
-		original = make([]byte, len(points), context.temp_allocator),
-		trace    = &result,
-		threads  = make(map[u32]win.HANDLE, context.temp_allocator),
+		root      = child.id,
+		points    = points,
+		trace     = &result,
+		debuggees = make(map[u32]^Debuggee, context.temp_allocator),
 	}
 	deadline := time.tick_add(time.tick_now(), time.Duration(timeout_ms) * time.Millisecond)
+	grace := time.tick_add(deadline, process.GRACE_MS * time.Millisecond)
 	for !d.exited && err == .None {
-		wait := u32(process.GRACE_MS)
-		if !result.timed_out { wait = u32(max(time.duration_milliseconds(time.tick_diff(time.tick_now(), deadline)), 0)) }
-		event: Debug_Event
-		if !WaitForDebugEvent(&event, wait) {
-			if result.timed_out { break } // it did not end: closing its job ends it
+		now := time.tick_now()
+		if !result.timed_out && time.tick_diff(now, deadline) <= 0 {
 			result.timed_out = true
 			win.TerminateProcess(child.process, 1)
-			continue
 		}
+		left := time.tick_diff(now, grace if result.timed_out else deadline)
+		if result.timed_out && left <= 0 { break } // it did not end: closing its job ends it
+		event: Debug_Event
+		if !WaitForDebugEvent(&event, u32(max(time.duration_milliseconds(left), 0))) { continue }
 		status: u32
 		status, err = handle(&d, &event)
 		ContinueDebugEvent(event.process_id, event.thread_id, status)
 	}
-	if !d.exited { DebugActiveProcessStop(child.id) }
-	result.output = process.output(child, allocator)
+	for id in d.debuggees { DebugActiveProcessStop(id) }
+	read_err: os.Error
+	result.output, read_err = process.output(child, allocator)
+	if read_err != nil && err == .None { err = .Cannot_Read_Output }
 	return
 }
 
 @(private = "file")
 handle :: proc(d: ^Debugger, event: ^Debug_Event) -> (status: u32, err: Trace_Error) {
 	status = DBG_CONTINUE
+	debuggee := d.debuggees[event.process_id]
 	switch event.code {
 	case CREATE_PROCESS_DEBUG_EVENT:
+		debuggee = new(Debuggee, context.temp_allocator)
+		debuggee^ = {
+			process = event.create_process.process,
+			base    = u64(uintptr(event.create_process.image_base)),
+			threads = make(map[u32]win.HANDLE, context.temp_allocator),
+		}
+		debuggee.threads[event.thread_id] = event.create_process.thread
+		d.debuggees[event.process_id] = debuggee
 		win.CloseHandle(event.create_process.file)
-		d.base = u64(uintptr(event.create_process.image_base))
-		d.threads[event.thread_id] = event.create_process.thread
-		err = insert(d)
+		err = insert(d, debuggee, event.process_id == d.root)
 	case CREATE_THREAD_DEBUG_EVENT:
-		d.threads[event.thread_id] = event.create_thread.thread
+		debuggee.threads[event.thread_id] = event.create_thread.thread
 	case EXIT_THREAD_DEBUG_EVENT:
-		delete_key(&d.threads, event.thread_id)
+		delete_key(&debuggee.threads, event.thread_id)
 	case LOAD_DLL_DEBUG_EVENT:
 		win.CloseHandle(event.load_dll.file)
 	case EXIT_PROCESS_DEBUG_EVENT:
-		d.trace.exit_code = event.exit_code
-		d.exited = true
+		delete_key(&d.debuggees, event.process_id)
+		if event.process_id == d.root {
+			d.trace.exit_code = event.exit_code
+			d.exited = true
+		}
 	case EXCEPTION_DEBUG_EVENT:
-		status, err = exception(d, event)
+		status, err = exception(d, debuggee, event)
 	}
 	return
 }
 
 // A breakpoint of ours goes on where it stopped, once its byte is back. The
 // loader's first breakpoint goes on too. Any other exception goes to the
-// program, and one it does not handle is its crash.
+// program, and one the traced program does not handle is its crash; a crash
+// of a program it started is for it to see.
 @(private = "file")
-exception :: proc(d: ^Debugger, event: ^Debug_Event) -> (status: u32, err: Trace_Error) {
+exception :: proc(d: ^Debugger, debuggee: ^Debuggee, event: ^Debug_Event) -> (status: u32, err: Trace_Error) {
 	record := event.exception.record
 	address := u64(uintptr(record.ExceptionAddress))
-	rva, in_image := rva_of(d.base, address)
+	rva, in_image := rva_of(debuggee.base, address)
 	if record.ExceptionCode == EXCEPTION_BREAKPOINT {
-		index, ours := find(d.points, rva)
-		if in_image && ours {
+		index, found := find(d.points, rva)
+		if debuggee.ours && in_image && found {
 			d.trace.hit[index] = true
 			// Code that holds an INT3 of its own stops there as it would without us.
-			if d.original[index] != INT3 {
-				if !resume_at(d, d.threads[event.thread_id], address, d.original[index]) { return DBG_CONTINUE, .Cannot_Resume }
+			if debuggee.original[index] != INT3 {
+				if !resume_at(debuggee, event.thread_id, address, debuggee.original[index]) { return DBG_CONTINUE, .Cannot_Resume }
 				return DBG_CONTINUE, .None
 			}
-		} else if !d.loader_break {
-			d.loader_break = true
+		} else if !debuggee.loader_break {
+			debuggee.loader_break = true
 			return DBG_CONTINUE, .None
 		}
 	}
-	if event.exception.first_chance == 0 {
+	if event.exception.first_chance == 0 && event.process_id == d.root {
 		d.trace.crashed = true
 		d.trace.crash = Crash{record.ExceptionCode, address, rva, in_image}
 	}
@@ -210,35 +243,44 @@ rva_of :: proc(base, address: u64) -> (rva: u32, ok: bool) {
 }
 
 // Puts the breakpoints in, from one read and one write of the code their runs
-// span, and finds the runs that are a lone UD2.
+// span, and finds the runs that are a lone UD2. The traced program's code is
+// kept; a program it starts gets the breakpoints only when its code there is
+// the same, that is when it runs the same image.
 @(private = "file")
-insert :: proc(d: ^Debugger) -> Trace_Error {
+insert :: proc(d: ^Debugger, debuggee: ^Debuggee, root: bool) -> Trace_Error {
 	if len(d.points) == 0 { return .None }
 	first, end := d.points[0].rva, d.points[0].rva
 	for point in d.points { end = max(end, point.rva + max(point.size, 1)) }
 	code := make([]byte, end - first, context.temp_allocator)
-	at := rawptr(uintptr(d.base + u64(first)))
-	if !win.ReadProcessMemory(d.child.process, at, raw_data(code), uint(len(code)), nil) { return .Cannot_Set_Breakpoints }
+	at := rawptr(uintptr(debuggee.base + u64(first)))
+	read := win.ReadProcessMemory(debuggee.process, at, raw_data(code), uint(len(code)), nil)
+	if root {
+		if !read { return .Cannot_Set_Breakpoints }
+		d.code = slice.clone(code, context.temp_allocator)
+	} else if !read || !slice.equal(code, d.code) {
+		return .None
+	}
+	debuggee.ours = true
+	debuggee.original = make([]byte, len(d.points), context.temp_allocator)
 	for point, i in d.points {
 		run := code[point.rva - first:][:point.size]
 		d.trace.trap[i] = len(run) == 2 && run[0] == 0x0F && run[1] == 0x0B
-	}
-	for point, i in d.points {
-		d.original[i] = code[point.rva - first]
+		debuggee.original[i] = code[point.rva - first]
 		code[point.rva - first] = INT3
 	}
-	if !win.WriteProcessMemory(d.child.process, at, raw_data(code), uint(len(code)), nil) { return .Cannot_Set_Breakpoints }
-	FlushInstructionCache(d.child.process, at, uint(len(code)))
+	if !win.WriteProcessMemory(debuggee.process, at, raw_data(code), uint(len(code)), nil) { return .Cannot_Set_Breakpoints }
+	FlushInstructionCache(debuggee.process, at, uint(len(code)))
 	return .None
 }
 
 // Puts the code's byte back and moves the thread back onto it.
 @(private = "file")
-resume_at :: proc(d: ^Debugger, thread: win.HANDLE, address: u64, original: byte) -> bool {
+resume_at :: proc(debuggee: ^Debuggee, thread_id: u32, address: u64, original: byte) -> bool {
 	at := rawptr(uintptr(address))
 	restored := original
-	if !win.WriteProcessMemory(d.child.process, at, &restored, 1, nil) { return false }
-	FlushInstructionCache(d.child.process, at, 1)
+	if !win.WriteProcessMemory(debuggee.process, at, &restored, 1, nil) { return false }
+	FlushInstructionCache(debuggee.process, at, 1)
+	thread := debuggee.threads[thread_id]
 	registers := Aligned_Context{c = {ContextFlags = CONTEXT_CONTROL}}
 	if !win.GetThreadContext(thread, &registers.c) { return false }
 	registers.Rip = address

@@ -39,6 +39,8 @@ Trace_Error :: enum u8 {
 	Cannot_Start,
 	Cannot_Set_Breakpoints,
 	Cannot_Resume,
+	Cannot_Read_Output,
+	Out_Of_Memory,
 	Unsupported,
 }
 
@@ -47,7 +49,9 @@ TRACE_ERROR_TEXT := [Trace_Error]string {
 	.Cannot_Start           = "the program cannot be started under the debugger",
 	.Cannot_Set_Breakpoints = "the breakpoints cannot be set in the program's code",
 	.Cannot_Resume          = "a thread cannot go on after its breakpoint",
-	.Unsupported            = "line coverage runs on Windows x64 for now: Linux and macOS come with their ports",
+	.Cannot_Read_Output     = "what the program wrote cannot be read",
+	.Out_Of_Memory          = "there is no memory for the breakpoints",
+	.Unsupported            = "line coverage runs on Windows x64; Linux and macOS come with their ports",
 }
 
 // A line with code in a counted file, and whether all of its code ran.
@@ -216,9 +220,11 @@ crash_location :: proc(crash: Crash, table: pdb.Table, chosen: []string) -> stri
 	return fmt.tprintf("0x%X", crash.address)
 }
 
-// 0 when the tests passed, nothing crashed and every counted line ran; else 1.
+// 0 when the tests passed, nothing crashed, a line was counted and every
+// counted line ran; else 1. Nothing counted measures nothing, so it does not
+// pass.
 exit_status :: proc(report: Report) -> int {
-	return 0 if report.exit_code == 0 && !report.timed_out && !report.crashed && report.hit == report.lines else 1
+	return 0 if report.exit_code == 0 && !report.timed_out && !report.crashed && report.lines > 0 && report.hit == report.lines else 1
 }
 
 DEFAULT_BUDGET :: 1024

@@ -51,13 +51,24 @@ Job_Extended_Limits :: struct {
 	peak_job_memory:     uint,
 }
 
+// ProcThreadAttributeValue(ProcThreadAttributeJobList, input) of the Windows
+// SDK (processthreadsapi.h).
+@(private)
+PROC_THREAD_ATTRIBUTE_JOB_LIST :: 0x0002000D
+
+// Room for a list of one attribute; InitializeProcThreadAttributeList refuses
+// one too small, and then nothing starts.
+@(private)
+Attribute_List :: struct #align (8) {
+	bytes: [64]byte,
+}
+
 foreign import kernel32 "system:Kernel32.lib"
 
 @(private, default_calling_convention = "system")
 foreign kernel32 {
-	CreateJobObjectW         :: proc(attributes: rawptr, name: cstring16) -> win.HANDLE ---
-	SetInformationJobObject  :: proc(job: win.HANDLE, class: i32, info: rawptr, length: u32) -> win.BOOL ---
-	AssignProcessToJobObject :: proc(job, process: win.HANDLE) -> win.BOOL ---
+	CreateJobObjectW        :: proc(attributes: rawptr, name: cstring16) -> win.HANDLE ---
+	SetInformationJobObject :: proc(job: win.HANDLE, class: i32, info: rawptr, length: u32) -> win.BOOL ---
 }
 
 // The command line as the C runtime splits it again.
@@ -84,10 +95,11 @@ command_line :: proc(command: []string, allocator := context.allocator) -> strin
 	return string(b[:])
 }
 
-// Starts command suspended in its job; debug makes this thread its debugger
-// (DEBUG_ONLY_THIS_PROCESS), so the programs it starts are not debugged.
+// Starts command suspended in its job; debug makes this thread the debugger
+// of it and of the programs it starts (DEBUG_PROCESS). It runs in directory,
+// or in this program's working folder when that is "".
 // ok is false when it could not be started.
-start :: proc(command: []string, debug: bool) -> (child: Child, ok: bool) {
+start :: proc(command: []string, debug: bool, directory := "") -> (child: Child, ok: bool) {
 	temp := os.temp_dir(context.temp_allocator) or_else "."
 	capture, create_err := os.create_temp_file(temp, "aasm-*.out")
 	if create_err != nil { return }
@@ -99,40 +111,46 @@ start :: proc(command: []string, debug: bool) -> (child: Child, ok: bool) {
 
 	child.job = CreateJobObjectW(nil, nil)
 	limits := Job_Extended_Limits{basic = {flags = JOB_LIMIT_KILL_ON_CLOSE}}
-	if child.job == nil || !SetInformationJobObject(child.job, JOB_EXTENDED_LIMIT_INFORMATION, &limits, size_of(limits)) {
-		close(&child)
-		return
-	}
 
-	startup := win.STARTUPINFOW{
-		cb         = size_of(win.STARTUPINFOW),
-		dwFlags    = win.STARTF_USESTDHANDLES,
-		hStdOutput = handle,
-		hStdError  = handle,
+	// The program is made inside its job, so it never runs outside it.
+	attributes: Attribute_List
+	size := uint(size_of(attributes))
+	listed := win.InitializeProcThreadAttributeList(&attributes, 1, 0, &size)
+	defer if listed { win.DeleteProcThreadAttributeList(&attributes) }
+	startup := win.STARTUPINFOEXW{
+		StartupInfo = {
+			cb         = size_of(win.STARTUPINFOEXW),
+			dwFlags    = win.STARTF_USESTDHANDLES,
+			hStdOutput = handle,
+			hStdError  = handle,
+		},
+		lpAttributeList = &attributes,
 	}
-	flags: win.DWORD = win.CREATE_NO_WINDOW | win.CREATE_SUSPENDED
-	if debug { flags |= win.DEBUG_ONLY_THIS_PROCESS }
+	flags: win.DWORD = win.CREATE_NO_WINDOW | win.CREATE_SUSPENDED | win.EXTENDED_STARTUPINFO_PRESENT
+	if debug { flags |= win.DEBUG_PROCESS }
 	info: win.PROCESS_INFORMATION
 	line := win.utf8_to_wstring(command_line(command, context.temp_allocator), context.temp_allocator)
-	if !win.CreateProcessW(nil, line, nil, nil, true, flags, nil, nil, &startup, &info) {
+	folder: win.wstring = nil if directory == "" else win.utf8_to_wstring(directory, context.temp_allocator)
+	started :=
+		child.job != nil &&
+		SetInformationJobObject(child.job, JOB_EXTENDED_LIMIT_INFORMATION, &limits, size_of(limits)) &&
+		listed &&
+		win.UpdateProcThreadAttribute(&attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &child.job, size_of(win.HANDLE), nil, nil) &&
+		win.CreateProcessW(nil, line, nil, nil, true, flags, nil, folder, &startup.StartupInfo, &info)
+	if !started {
 		close(&child)
 		return
 	}
 	child.process, child.thread, child.id = info.hProcess, info.hThread, info.dwProcessId
-	// Never run outside the job.
-	if !AssignProcessToJobObject(child.job, child.process) {
-		win.TerminateProcess(child.process, 1)
-		close(&child)
-		return
-	}
 	return child, true
 }
 
-// What the program wrote, read after it has ended.
-output :: proc(child: Child, allocator := context.allocator) -> string {
-	data, err := os.read_entire_file(child.capture_path, allocator)
-	if err != nil { return "" }
-	return string(data)
+// What the program wrote, read after it has ended, from the start of its
+// capture.
+output :: proc(child: Child, allocator := context.allocator) -> (text: string, err: os.Error) {
+	_ = os.seek(child.capture, 0, .Start) or_return
+	data := os.read_entire_file(child.capture, allocator) or_return
+	return string(data), nil
 }
 
 // Ends the program if it still runs, with everything it started, and removes
@@ -150,9 +168,9 @@ close :: proc(child: ^Child) {
 }
 
 // Runs command to its end or until timeout_ms, when it is stopped. ok is
-// false when it could not be started.
-run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator) -> (result: Result, ok: bool) {
-	child := start(command, false) or_return
+// false when it could not be started or what it wrote cannot be read.
+run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "") -> (result: Result, ok: bool) {
+	child := start(command, false, directory) or_return
 	defer close(&child)
 	win.ResumeThread(child.thread)
 
@@ -164,6 +182,7 @@ run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator) 
 	code: win.DWORD
 	win.GetExitCodeProcess(child.process, &code)
 	result.code = int(i32(code))
-	result.output = output(child, allocator)
-	return result, true
+	read_err: os.Error
+	result.output, read_err = output(child, allocator)
+	return result, read_err == nil
 }

@@ -9,6 +9,6 @@ Result :: struct {
 	timed_out: bool,
 }
 
-run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator) -> (result: Result, ok: bool) {
+run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "") -> (result: Result, ok: bool) {
 	return
 }

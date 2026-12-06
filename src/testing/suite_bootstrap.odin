@@ -103,16 +103,26 @@ test_runner_root :: proc(t: ^T) {
 	below, _ := os.join_path({t.root, "src", "testing"}, context.temp_allocator)
 	root, ok := toolchain.find_root(below, context.temp_allocator)
 	expect(t, ok && root == t.root, "from %s the root is %q, not %q", below, root, t.root)
+	// Longer than any path Windows makes whole: no root, and no error past it.
+	too_long := strings.repeat("a", 40_000, context.temp_allocator)
+	root, ok = toolchain.find_root(too_long, context.temp_allocator)
+	expect(t, !ok, "a path of 40000 letters has the root %q", root)
 }
 
 // The command line, run as a person runs it.
 
 @(private = "file")
 aasm :: proc(t: ^T, args: ..string) -> process.Result {
+	return aasm_in(t, "", ..args)
+}
+
+// The same, run in directory.
+@(private = "file")
+aasm_in :: proc(t: ^T, directory: string, args: ..string) -> process.Result {
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, t.exe)
 	append(&command, ..args)
-	result, ok := process.run(command[:], 30_000, context.temp_allocator)
+	result, ok := process.run(command[:], 30_000, context.temp_allocator, directory)
 	expect(t, ok, "could not start %s", t.exe)
 	expect(t, !result.timed_out, "aasm ran past 30 s")
 	return result
@@ -149,6 +159,7 @@ test_cli_usage :: proc(t: ^T) {
 	exits(t, aasm(t, "help"), EXIT_OK, "aasm test [FILTER]", "aasm version")
 	exits(t, aasm(t), EXIT_USAGE, "aasm test [FILTER]")
 	exits(t, aasm(t, "frobnicate"), EXIT_USAGE, `unknown command "frobnicate"`)
+	exits(t, aasm(t, "cover", "--bogus"), EXIT_USAGE, `unknown option "--bogus" (aasm help)`)
 	exits(t, aasm(t, "test", "--root"), EXIT_USAGE, "--root needs a folder")
 	exits(t, aasm(t, "test", "--bogus"), EXIT_USAGE, `unknown option "--bogus"`)
 	exits(t, aasm(t, "test", "one", "two"), EXIT_USAGE, "one filter")
@@ -165,6 +176,10 @@ test_cli_filter :: proc(t: ^T) {
 	result := aasm(t, "test", "fixture.parse", "--root", t.root)
 	exits(t, result, EXIT_OK, "pass  fixture.parse-hex (", "1 tests: 1 passed")
 	exits(t, aasm(t, "test", "no-such-test", "--root", t.root), EXIT_USAGE, `no test matches "no-such-test"`)
+
+	// With no --root, the repository is found from the folder it runs in, upwards.
+	below, _ := os.join_path({t.root, "src", "testing"}, context.temp_allocator)
+	exits(t, aasm_in(t, below, "test", "fixture.parse"), EXIT_OK, "1 tests: 1 passed")
 }
 
 @(private = "file")
@@ -173,6 +188,7 @@ test_cli_list :: proc(t: ^T) {
 	result := aasm(t, "test", "fixture.", "--list", "--root", t.root)
 	exits(t, result, EXIT_OK, "fixture.parse-hex", "fixture.x64.return-constant")
 	expect(t, !strings.contains(result.output, "pass") && !strings.contains(result.output, "cli."), "--list ran or listed too much:\n%s", result.output)
+	exits(t, aasm(t, "test", "no-such-test", "--list", "--root", t.root), EXIT_USAGE, `no test matches "no-such-test"`)
 }
 
 // A broken fixture fails the run: a tree of its own whose fixture returns 41.
