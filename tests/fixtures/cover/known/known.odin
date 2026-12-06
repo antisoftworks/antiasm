@@ -74,6 +74,19 @@ spin :: proc(n: int) { // ran
 	} // ran
 } // ran
 
+// Its jumps come between the calls that compare strings, with no room around
+// them for a JMP: they cannot move into the stubs and keep breakpoints of
+// their own, the stubs placed or not.
+named: int
+
+count_named :: proc(names: []string) { // ran
+	for name in names { // ran, jumps both ways
+		if name == "a" || name == "" || name == "." { // ran, jumps both ways
+			named += 1 // ran
+		}
+	} // ran
+} // ran
+
 // Only the argument "busy" starts them: eight threads that each start threads
 // for ever, so a debug event always waits.
 idle :: proc "system" (parameter: rawptr) -> win.DWORD { return 0 } // not run
@@ -160,6 +173,7 @@ main :: proc() { // ran
 		win.CloseHandle(thread) // ran
 		fmt.println("mean", counted(value)) // ran
 		spin(SPINS) // ran
+		count_named({"a", "b", "", ".", "c"}) // ran
 	}
 	if mode == "never" { // cover: off (hardware fault)
 		fmt.println("never")

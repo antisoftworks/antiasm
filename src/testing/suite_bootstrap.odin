@@ -122,6 +122,11 @@ test_runner_root :: proc(t: ^T) {
 	expect(t, absolute_err != nil, "Windows makes a path of 40000 letters whole: the test does not reach the error")
 	root, ok = toolchain.find_root(too_long, context.temp_allocator)
 	expect(t, !ok, "a path of 40000 letters has the root %q", root)
+	// A device's path is all volume, with no parent: no root.
+	when ODIN_OS == .Windows {
+		root, ok = toolchain.find_root(`\\.\aasm-no-such-device`, context.temp_allocator)
+		expect(t, !ok, "a device has the root %q", root)
+	}
 }
 
 // The runner's failure reporting, proven from outside: the suite that fails on

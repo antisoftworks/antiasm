@@ -31,7 +31,8 @@ build_folder :: proc(t: ^T, parts: ..string) -> (folder: string, ok: bool) {
 	append(&all, t.root, "build")
 	append(&all, ..parts)
 	folder = path_of(..all[:])
-	if err := os.make_directory_all(folder); err != nil && !os.is_directory(folder) {
+	// A folder that is there already, or appears meanwhile, is no error.
+	if err := os.make_directory_all(folder); err != nil {
 		fail(t, "cannot make %s: %v", folder, err)
 		return
 	}

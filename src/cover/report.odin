@@ -122,7 +122,6 @@ File_Report :: struct {
 	branches_hit: int,
 	missed_branches: []Missed_Branch, // by line
 	not_gated: bool, // measured, but a missed line or branch does not fail the run
-	owed:      bool, // its branches are owed (BRANCHES_OWED): when every line counts, a missed one does not fail the run, and none missed does
 }
 
 Report :: struct {
@@ -132,9 +131,7 @@ Report :: struct {
 	excluded:                     int,
 	not_gated_lines, not_gated_hit: int,
 	not_gated_branches, not_gated_branches_hit: int,
-	owed_files, owed_branches, owed_branches_hit: int, // of the gated files whose branches are owed, not in branches
-	paid:                         int, // files whose branches are owed and all ran
-	changed:                      bool, // only the lines a change adds or touches count
+	changed:                     bool, // only the lines a change adds or touches count
 	measured:                     bool, // the table had lines with code in a chosen file
 	exit_code:                    u32,
 	timed_out:                    bool,
@@ -147,18 +144,6 @@ Report :: struct {
 // The test suites' assertion messages run only when a test fails, so the
 // suites' files are measured and not gated (docs/DECISIONS.md D18).
 NOT_GATED :: "src/testing/suite_"
-
-// The files whose branches were not all taken when branches began to count,
-// as their tests were written for lines: until their stories take each way,
-// a run of every line reports their missed branches without failing, and
-// fails once all ran, until the file is taken off (docs/DECISIONS.md D21).
-// The lines a change makes count all their branches, here too.
-BRANCHES_OWED := [?]string {
-	"src/process/process_windows.odin",
-	"src/testing/build.odin",
-	"src/toolchain/build.odin",
-	"src/toolchain/pin.odin",
-}
 
 // What follows allocates in the temp allocator: a report lives as long as the
 // command that makes it.
@@ -271,10 +256,7 @@ Line_Code :: struct {
 // The report on the states, with each file's exclusions, and on the trace.
 // With changed.only, lines the change did not make are left out, and a file
 // with none left is not listed.
-//
-// The branches of the files owed lists are owed (BRANCHES_OWED), unless only
-// changed lines count.
-collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclusion, trace: Trace, table: pdb.Table, chosen: []string, changed := Changed{}, owed: []string = nil) -> Report {
+collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclusion, trace: Trace, table: pdb.Table, chosen: []string, changed := Changed{}) -> Report {
 	context.allocator = context.temp_allocator
 	report := Report {
 		changed    = changed.only,
@@ -288,7 +270,7 @@ collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclus
 	}
 	files := make([dynamic]File_Report)
 	for path, lines in states {
-		file := File_Report{path = path, not_gated = strings.has_prefix(path, NOT_GATED), owed = !changed.only && slice.contains(owed, path)}
+		file := File_Report{path = path, not_gated = strings.has_prefix(path, NOT_GATED)}
 		missed := make([dynamic]Line_Range)
 		missed_branches := make([dynamic]Missed_Branch)
 		last_counted: u32 // the line before this one with code, 0 when it does not count
@@ -335,13 +317,6 @@ collect :: proc(states: map[string][]Line_State, exclusions: map[string][]Exclus
 			report.not_gated_hit += file.hit
 			report.not_gated_branches += file.branches
 			report.not_gated_branches_hit += file.branches_hit
-		} else if file.owed {
-			report.lines += file.lines
-			report.hit += file.hit
-			report.owed_files += 1
-			report.owed_branches += file.branches
-			report.owed_branches_hit += file.branches_hit
-			if paid_off(file) { report.paid += 1 }
 		} else {
 			report.lines += file.lines
 			report.hit += file.hit
@@ -389,20 +364,13 @@ trace_problem :: proc(err: Trace_Error, trace: Trace, table: pdb.Table, chosen: 
 }
 
 // 0 when the tests passed, nothing crashed, every gated line and branch that
-// counts ran, and no file still owes branches that all ran; else 1. Nothing
-// measured does not pass: with every line counted, one gated line must have
-// been; with only the changed ones, a change may have none, but the chosen
-// files must have code.
+// counts ran; else 1. Nothing measured does not pass: with every line
+// counted, one gated line must have been; with only the changed ones, a
+// change may have none, but the chosen files must have code.
 exit_status :: proc(report: Report) -> int {
 	counted := report.measured if report.changed else report.lines > 0
-	all_ran := report.hit == report.lines && report.branches_hit == report.branches && report.paid == 0
+	all_ran := report.hit == report.lines && report.branches_hit == report.branches
 	return 0 if report.exit_code == 0 && !report.timed_out && !report.crashed && counted && all_ran else 1
-}
-
-// file owes branches and took them all: it is to come off BRANCHES_OWED.
-@(private = "file")
-paid_off :: proc(file: File_Report) -> bool {
-	return file.owed && file.branches_hit == file.branches
 }
 
 DEFAULT_BUDGET :: 1024
@@ -423,11 +391,10 @@ share :: proc(hit, total: int, what: string) -> string {
 }
 
 // The report as text: what was counted, how the tests went, a crash, what was
-// measured but not gated, the branches owed, then each file with missed lines
-// or branches: the ranges of lines it missed, and the line of each conditional
-// jump that did not go every way; and each file that owes branches and took
-// them all. Within budget bytes (0 for no limit), files that do not fit are
-// counted on a last line.
+// measured but not gated, then each file with missed lines or branches: the
+// ranges of lines it missed, and the line of each conditional jump that did
+// not go every way. Within budget bytes (0 for no limit), files that do not
+// fit are counted on a last line.
 write_text :: proc(out: io.Writer, report: Report, budget: int) {
 	head := strings.builder_make(context.temp_allocator)
 	kind := "changed lines" if report.changed else "lines"
@@ -444,12 +411,10 @@ write_text :: proc(out: io.Writer, report: Report, budget: int) {
 	}
 	if report.crashed { fmt.sbprintfln(&head, "crash: exception 0x%08X at %s", report.crash_code, report.crash_at) }
 	if report.not_gated_lines > 0 { fmt.sbprintfln(&head, "not gated: %d of %d %s and %d of %d branches of the test suites ran", report.not_gated_hit, report.not_gated_lines, kind, report.not_gated_branches_hit, report.not_gated_branches) }
-	if report.owed_files > 0 { fmt.sbprintfln(&head, "owed: %d of %d branches of %d files ran (BRANCHES_OWED)", report.owed_branches_hit, report.owed_branches, report.owed_files) }
 
 	entries := make([dynamic]string, context.temp_allocator)
 	for file in report.files {
-		paid := paid_off(file)
-		if len(file.missed) == 0 && len(file.missed_branches) == 0 && !paid { continue }
+		if len(file.missed) == 0 && len(file.missed_branches) == 0 { continue }
 		entry := strings.builder_make(context.temp_allocator)
 		fmt.sbprintf(&entry, "%s:", file.path)
 		if len(file.missed) > 0 { fmt.sbprintf(&entry, " %d of %d missed:", file.lines - file.hit, file.lines) }
@@ -463,11 +428,6 @@ write_text :: proc(out: io.Writer, report: Report, budget: int) {
 			fmt.sbprintf(&entry, "%s%d %s", ", " if i > 0 else " ", missed.line, MISSED_HOW_TEXT[missed.how])
 		}
 		if file.not_gated { strings.write_string(&entry, " (not gated)") }
-		if paid {
-			strings.write_string(&entry, "; every branch ran: take it off BRANCHES_OWED" if len(file.missed) > 0 else " every branch ran: take it off BRANCHES_OWED")
-		} else if file.owed {
-			strings.write_string(&entry, " (branches owed)")
-		}
 		fmt.sbprintln(&entry)
 		append(&entries, strings.to_string(entry))
 	}
@@ -482,13 +442,11 @@ write_text :: proc(out: io.Writer, report: Report, budget: int) {
 MORE :: "... %d more files with missed lines or branches (--budget 0 shows them all)"
 
 // The report as one JSON object, cut as the text is: "omitted" counts the
-// files with missed lines that did not fit. A file that owes branches and
-// took them all is listed too.
+// files with missed lines that did not fit.
 write_json :: proc(out: io.Writer, report: Report, budget: int) {
 	head := strings.builder_make(context.temp_allocator)
 	fmt.sbprintf(&head, `{{"changed":%v,"lines":%d,"hit":%d,"branches":%d,"branches_hit":%d,"excluded":%d,"files":%d,`, report.changed, report.lines, report.hit, report.branches, report.branches_hit, report.excluded, gated_files(report))
 	fmt.sbprintf(&head, `"not_gated":{{"lines":%d,"hit":%d,"branches":%d,"branches_hit":%d}},`, report.not_gated_lines, report.not_gated_hit, report.not_gated_branches, report.not_gated_branches_hit)
-	fmt.sbprintf(&head, `"owed":{{"files":%d,"branches":%d,"branches_hit":%d,"paid":%d}},`, report.owed_files, report.owed_branches, report.owed_branches_hit, report.paid)
 	fmt.sbprintf(&head, `"tests":{{"exit":%d,"timed_out":%v,"summary":%s}},"crash":`, i32(report.exit_code), report.timed_out, quoted(report.summary))
 	if report.crashed {
 		fmt.sbprintf(&head, `{{"code":%d,"at":%s}}`, report.crash_code, quoted(report.crash_at))
@@ -499,9 +457,9 @@ write_json :: proc(out: io.Writer, report: Report, budget: int) {
 
 	entries := make([dynamic]string, context.temp_allocator)
 	for file in report.files {
-		if len(file.missed) == 0 && len(file.missed_branches) == 0 && !paid_off(file) { continue }
+		if len(file.missed) == 0 && len(file.missed_branches) == 0 { continue }
 		entry := strings.builder_make(context.temp_allocator)
-		fmt.sbprintf(&entry, `{{"file":%s,"gated":%v,"owed":%v,"lines":%d,"hit":%d,"branches":%d,"branches_hit":%d,"missed":[`, quoted(file.path), !file.not_gated, file.owed, file.lines, file.hit, file.branches, file.branches_hit)
+		fmt.sbprintf(&entry, `{{"file":%s,"gated":%v,"lines":%d,"hit":%d,"branches":%d,"branches_hit":%d,"missed":[`, quoted(file.path), !file.not_gated, file.lines, file.hit, file.branches, file.branches_hit)
 		for missed, i in file.missed {
 			fmt.sbprintf(&entry, "%s[%d,%d]", "," if i > 0 else "", missed.first, missed.last)
 		}

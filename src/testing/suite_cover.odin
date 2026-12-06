@@ -62,6 +62,9 @@ add_cover_tests :: proc(suite: ^Suite) {
 	add(suite, "process.run.time-limit", test_run_time_limit)
 	add(suite, "process.run.no-capture", test_run_no_capture)
 	add(suite, "process.run.output-unread", test_run_output_unread)
+	add(suite, "process.start.faults", test_start_faults)
+	add(suite, "process.close.twice", test_close_twice)
+	add(suite, "toolchain.digest.missing-folder", test_digest_missing_folder)
 }
 
 // Markers.
@@ -231,35 +234,6 @@ test_report_collect :: proc(t: ^T) {
 	trace.crash = {0xC0000005, 0x1234, 0, false}
 	report = cover.collect(states, exclusions, trace, table, chosen)
 	expect(t, report.crash_at == "0x1234", "crash at %q", report.crash_at)
-
-	// Owed branches: b's, which all ran, then a's, which did not. Its lines
-	// still count. With only changed lines, nothing is owed.
-	owed := cover.collect(states, exclusions, trace, table, chosen, {}, {"src/b.odin"})
-	expect(t, owed.branches == 8 && owed.owed_files == 1 && owed.owed_branches == 2 && owed.owed_branches_hit == 2 && owed.paid == 1 && owed.files[1].owed, "owed b: %v", owed)
-	owed = cover.collect(states, exclusions, trace, table, chosen, {}, {"src/a.odin"})
-	expect(t, owed.lines == 8 && owed.branches == 2 && owed.owed_branches == 8 && owed.owed_branches_hit == 3 && owed.paid == 0 && owed.files[0].owed, "owed a: %v", owed)
-	every := make([]bool, 12, context.temp_allocator)
-	slice.fill(every, true)
-	changed := cover.Changed{only = true, lines = make(map[string][]bool, context.temp_allocator)}
-	changed.lines["src/a.odin"], changed.lines["src/b.odin"] = every, every
-	owed = cover.collect(states, exclusions, trace, table, chosen, changed, {"src/a.odin"})
-	expect(t, owed.branches == 10 && owed.owed_files == 0 && !owed.files[0].owed, "changed: %v", owed)
-}
-
-// d owes branches and missed one; e and f took all theirs, f missing a line.
-@(private = "file")
-owing_report :: proc() -> cover.Report {
-	context.allocator = context.temp_allocator
-	return cover.Report {
-		files = slice.clone([]cover.File_Report {
-			{path = "src/d.odin", lines = 3, hit = 3, branches = 2, branches_hit = 1, missed_branches = slice.clone([]cover.Missed_Branch{{4, .Never_Jumped}}), owed = true},
-			{path = "src/e.odin", lines = 2, hit = 2, branches = 2, branches_hit = 2, owed = true},
-			{path = "src/f.odin", lines = 4, hit = 3, missed = slice.clone([]cover.Line_Range{{2, 2}}), branches = 2, branches_hit = 2, owed = true},
-		}),
-		lines = 9, hit = 8,
-		owed_files = 3, owed_branches = 6, owed_branches_hit = 5, paid = 2,
-		summary = "1 tests: 1 passed",
-	}
 }
 
 @(private = "file")
@@ -331,15 +305,6 @@ test_report_text :: proc(t: ^T) {
 	same(t, written(report, 1, false), alone)
 	same(t, written(report, 1, true), written(report, 0, true))
 
-	owing := strings.concatenate({
-		"cover: 8 of 9 lines (88.8%), no branches in 3 files, 0 excluded\ntests: exit 0: 1 tests: 1 passed\n",
-		"owed: 5 of 6 branches of 3 files ran (BRANCHES_OWED)\n",
-		"src/d.odin: 1 of 2 branches missed: 4 never jumped (branches owed)\n",
-		"src/e.odin: every branch ran: take it off BRANCHES_OWED\n",
-		"src/f.odin: 1 of 4 missed: 2; every branch ran: take it off BRANCHES_OWED\n",
-	}, context.temp_allocator)
-	same(t, written(owing_report(), 0, false), owing)
-
 	report.timed_out = true
 	report.crashed, report.crash_code, report.crash_at = true, 0x80000003, "src/a.odin:4"
 	report.exit_code = 0x80000003
@@ -350,30 +315,20 @@ test_report_text :: proc(t: ^T) {
 @(private = "file")
 test_report_json :: proc(t: ^T) {
 	report := sample_report()
-	head := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"owed":{"files":0,"branches":0,"branches_hit":0,"paid":0},"tests":{"exit":0,"timed_out":false,"summary":"3 tests: 3 passed, 0 failed, 0 skipped"},"crash":null,"missed":[`
-	a := `{"file":"src/a.odin","gated":true,"owed":false,"lines":10,"hit":7,"branches":6,"branches_hit":3,"missed":[[4,6],[9,9]],"missed_branches":[[5,"never jumped"],[7,"never reached"]]}`
-	b := `{"file":"src/b.odin","gated":true,"owed":false,"lines":3,"hit":3,"branches":2,"branches_hit":1,"missed":[],"missed_branches":[[2,"always jumped"]]}`
-	c := `{"file":"src/c \"quoted\", with a name long enough to be cut.odin","gated":true,"owed":false,"lines":2,"hit":1,"branches":0,"branches_hit":0,"missed":[[2,2]],"missed_branches":[]}`
+	head := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"tests":{"exit":0,"timed_out":false,"summary":"3 tests: 3 passed, 0 failed, 0 skipped"},"crash":null,"missed":[`
+	a := `{"file":"src/a.odin","gated":true,"lines":10,"hit":7,"branches":6,"branches_hit":3,"missed":[[4,6],[9,9]],"missed_branches":[[5,"never jumped"],[7,"never reached"]]}`
+	b := `{"file":"src/b.odin","gated":true,"lines":3,"hit":3,"branches":2,"branches_hit":1,"missed":[],"missed_branches":[[2,"always jumped"]]}`
+	c := `{"file":"src/c \"quoted\", with a name long enough to be cut.odin","gated":true,"lines":2,"hit":1,"branches":0,"branches_hit":0,"missed":[[2,2]],"missed_branches":[]}`
 	whole := strings.concatenate({head, a, ",", b, ",", c, `],"omitted":{"files":0}}`, "\n"}, context.temp_allocator)
 	same(t, written(report, 0, true), whole)
 	same(t, written(report, len(whole), true), whole)
 	same(t, written(report, len(whole) - 1, true), strings.concatenate({head, a, ",", b, `],"omitted":{"files":1}}`, "\n"}, context.temp_allocator))
 
-	owing := strings.concatenate({
-		`{"changed":false,"lines":9,"hit":8,"branches":0,"branches_hit":0,"excluded":0,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},`,
-		`"owed":{"files":3,"branches":6,"branches_hit":5,"paid":2},"tests":{"exit":0,"timed_out":false,"summary":"1 tests: 1 passed"},"crash":null,"missed":[`,
-		`{"file":"src/d.odin","gated":true,"owed":true,"lines":3,"hit":3,"branches":2,"branches_hit":1,"missed":[],"missed_branches":[[4,"never jumped"]]},`,
-		`{"file":"src/e.odin","gated":true,"owed":true,"lines":2,"hit":2,"branches":2,"branches_hit":2,"missed":[],"missed_branches":[]},`,
-		`{"file":"src/f.odin","gated":true,"owed":true,"lines":4,"hit":3,"branches":2,"branches_hit":2,"missed":[[2,2]],"missed_branches":[]}`,
-		`],"omitted":{"files":0}}`, "\n",
-	}, context.temp_allocator)
-	same(t, written(owing_report(), 0, true), owing)
-
 	report.crashed, report.crash_code, report.crash_at = true, 0xC0000005, "0x12"
 	report.summary = "tab\there\x01 in C:\\x"
 	report.exit_code = 0xC0000005
 	got := written(report, 1, true)
-	want := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"owed":{"files":0,"branches":0,"branches_hit":0,"paid":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001 in C:\\x"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":3}}` + "\n"
+	want := `{"changed":false,"lines":15,"hit":11,"branches":8,"branches_hit":4,"excluded":2,"files":3,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},"tests":{"exit":-1073741819,"timed_out":false,"summary":"tab\u0009here\u0001 in C:\\x"},"crash":{"code":3221225477,"at":"0x12"},"missed":[],"omitted":{"files":3}}` + "\n"
 	same(t, got, want)
 }
 
@@ -381,8 +336,6 @@ test_report_json :: proc(t: ^T) {
 test_report_exit_status :: proc(t: ^T) {
 	report := cover.Report{lines = 3, hit = 3, branches = 2, branches_hit = 2}
 	expect(t, cover.exit_status(report) == 0, "every line and branch ran and the tests passed")
-	owing := cover.Report{lines = 3, hit = 3, owed_files = 1, owed_branches = 2, owed_branches_hit = 1}
-	expect(t, cover.exit_status(owing) == 0, "an owed branch that did not run fails")
 	cases := [?]cover.Report {
 		{lines = 3, hit = 2},
 		{lines = 3, hit = 3, branches = 2, branches_hit = 1},
@@ -390,7 +343,6 @@ test_report_exit_status :: proc(t: ^T) {
 		{lines = 3, hit = 3, timed_out = true},
 		{lines = 3, hit = 3, crashed = true},
 		{lines = 0, hit = 0},
-		{lines = 3, hit = 3, owed_files = 1, owed_branches = 2, owed_branches_hit = 2, paid = 1},
 	}
 	for c in cases {
 		expect(t, cover.exit_status(c) == 1, "%v exits with 0", c)
@@ -914,6 +866,24 @@ test_trace_stubs :: proc(t: ^T) {
 	// They are found by rva, the JMPs of the moved jumps' ways too.
 	by_rva :: proc(a, b: cover.Landing) -> bool { return a.rva < b.rva }
 	expect(t, len(moved.landings) > len(kept.landings) && slice.is_sorted_by(moved.landings, by_rva), "landings %v", moved.landings)
+	// count_named's jumps cannot move: with the stubs placed they keep
+	// breakpoints of their own, and go each way they watch.
+	line := 0
+	for text, i in k.source {
+		if strings.contains(text, `if name == "a"`) { line = i + 1 }
+	}
+	unmoved := 0
+	for state in cover.line_states(k.table, k.chosen, k.points, moved)[k.path] {
+		if int(state.line) != line { continue }
+		for jump in state.jumps {
+			for branch in moved.branches {
+				if branch.rva != jump.rva || branch.watch == {} || branch.moving != {} { continue }
+				unmoved += 1
+				expect(t, branch.watch <= branch.went, "the jump at %X went %v of %v", branch.rva, branch.went, branch.watch)
+			}
+		}
+	}
+	expect(t, unmoved > 0, "no jump of line %d stays where it is", line)
 }
 
 // A program the traced one starts gets the stubs too, at the same place; when
@@ -933,7 +903,7 @@ test_trace_child_stubs :: proc(t: ^T) {
 
 	// A program it starts that runs another image, this test's own, gets no
 	// breakpoints and runs as it would.
-	other, other_err := cover.trace({k.exe, "child", os.args[0]}, k.points, procedures, 30_000, context.temp_allocator)
+	other, other_err := cover.trace({k.exe, "child", t.exe}, k.points, procedures, 30_000, context.temp_allocator)
 	expect(t, other_err == .None && strings.has_prefix(other.output, "aasm "), "%v: %q", other_err, other.output)
 
 	// Nor does one whose code cannot be read, as when its image is smaller:
@@ -1472,6 +1442,48 @@ test_run_output_unread :: proc(t: ^T) {
 	expect(t, err == .Cannot_Read_Output, "error %v", err)
 	_, err = cover.trace({k.exe}, {{0x1000, 1}}, nil, 30_000, failing_allocator(&failing))
 	expect(t, err == .Out_Of_Memory, "error %v", err)
+}
+
+// Each call that sets a program up in its job, refused by Windows, means it
+// does not start, and leaves nothing behind.
+@(private = "file")
+test_start_faults :: proc(t: ^T) {
+	when ODIN_OS == .Windows {
+		for fault in process.Fault {
+			child, started := process.start({t.exe, "version"}, false, "", {fault})
+			expect(t, !started && child == {}, "%v: started %v, %v left", fault, started, child)
+		}
+	} else {
+		skip(t, "running programs comes with this target's qualification")
+	}
+}
+
+// Closing a program twice closes nothing the second time, and what it wrote
+// is gone with it: reading that is an error.
+@(private = "file")
+test_close_twice :: proc(t: ^T) {
+	when ODIN_OS == .Windows {
+		child, started := process.start({t.exe, "version"}, false)
+		if !expect(t, started, "%s did not start", t.exe) { return }
+		process.close(&child)
+		process.close(&child)
+		expect(t, child == {}, "%v left", child)
+		_, err := process.output(child, context.temp_allocator)
+		expect(t, err != nil, "the output of a closed program was read")
+	} else {
+		skip(t, "running programs comes with this target's qualification")
+	}
+}
+
+// A folder that is not there adds nothing to a build's key: the build then
+// says what is missing.
+@(private = "file")
+test_digest_missing_folder :: proc(t: ^T) {
+	missing := path_of(t.root, "build", "no-such-folder")
+	alone := toolchain.digest("key", {})
+	same(t, toolchain.digest("key", {missing}), alone)
+	with_files := toolchain.digest("key", {path_of(t.root, "src", "toolchain")})
+	expect(t, with_files != alone, "the files of src/toolchain left the key as it was")
 }
 
 // The compiler's checks, from toolchain.lock to the file's hash.

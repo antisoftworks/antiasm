@@ -159,7 +159,7 @@ test_changed_report :: proc(t: ^T) {
 	want := "cover: 2 of 5 changed lines (40.0%), no branches in 1 files, 1 excluded\ntests: exit 0: 1 tests: 1 passed\nsrc/a.odin: 3 of 5 missed: 2-3, 6\n"
 	expect(t, text == want, "got:\n%s\nwant:\n%s", text, want)
 	json := written_as(report, true)
-	expect(t, strings.has_prefix(json, `{"changed":true,"lines":5,"hit":2,"branches":0,"branches_hit":0,"excluded":1,"files":1,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},`) && strings.contains(json, `{"file":"src/a.odin","gated":true,"owed":false,"lines":5,"hit":2,"branches":0,"branches_hit":0,"missed":[[2,3],[6,6]],"missed_branches":[]}`), "%s", json)
+	expect(t, strings.has_prefix(json, `{"changed":true,"lines":5,"hit":2,"branches":0,"branches_hit":0,"excluded":1,"files":1,"not_gated":{"lines":0,"hit":0,"branches":0,"branches_hit":0},`) && strings.contains(json, `{"file":"src/a.odin","gated":true,"lines":5,"hit":2,"branches":0,"branches_hit":0,"missed":[[2,3],[6,6]],"missed_branches":[]}`), "%s", json)
 	expect(t, cover.exit_status(report) == 1, "a changed line that did not run passes")
 
 	// Every changed line ran, whatever the others did.
