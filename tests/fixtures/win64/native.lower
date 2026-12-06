@@ -58,3 +58,58 @@ fn pointer frame=0 saved=
   p=rcx q=rdx r=rax
   mov rax, rdx
   ret
+fn outer frame=40 saved=rbx,rsi,rdi,r12
+  x=rbx y=rsi r=rdi t=r12
+  push rbx
+  push rsi
+  push rdi
+  push r12
+  sub rsp, 40
+  mov rbx, rcx
+  mov rsi, rdx
+  mov rcx, rbx
+  mov rdx, rsi
+  mov r8, 5
+  mov r9, -1
+  call big
+  mov r12, rax
+  mov rdi, r12
+  mov rcx, r12
+  mov rdx, rbx
+  mov r8, rsi
+  mov r9, 1
+  call big
+  mov r12, rax
+  add rdi, r12
+  sub rdi, rbx
+  add rdi, rsi
+  mov rax, rdi
+  add rsp, 40
+  pop r12
+  pop rdi
+  pop rsi
+  pop rbx
+  ret
+fn top frame=32 saved=rbx,rsi,rdi
+  a=rbx r=rsi s=rdi
+  push rbx
+  push rsi
+  push rdi
+  sub rsp, 32
+  mov rbx, rcx
+  mov rcx, rbx
+  mov rdx, 3
+  call outer
+  mov rsi, rax
+  mov cl, 7
+  mov dl, 1
+  mov r8b, 2
+  mov r9b, 3
+  call bytes
+  mov dil, al
+  mov rax, rsi
+  add rsp, 32
+  pop rdi
+  pop rsi
+  pop rbx
+  ret

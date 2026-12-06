@@ -51,3 +51,19 @@ pointer :: fn(p: ptr, q: ptr) -> (r: ptr) {
 	mov r, q
 	ret
 }
+
+outer :: fn(x: u64, y: u64) -> (r: u64) [t: u64] {
+	call t, big(x, y, 5, 0xFFFFFFFFFFFFFFFF)
+	mov r, t
+	call t, big(t, x, y, 1)
+	add.wrap r, t
+	sub.wrap r, x
+	add.wrap r, y
+	ret
+}
+
+top :: fn(a: u64) -> (r: u64) [s: u8] {
+	call r, outer(a, 3)
+	call s, bytes(7, 1, 2, 3)
+	ret
+}

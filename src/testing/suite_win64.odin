@@ -123,7 +123,10 @@ nonvolatile :: proc(r: x64.Register) -> bool {
 // Every function of the native case, encoded and called from Odin through
 // the C convention with its four arguments in RCX, RDX, R8 and R9, gives in
 // RAX what the interpreter gives. The arguments carry noise above their
-// width, which Win64 leaves undefined and the function must not read.
+// width, which Win64 leaves undefined and the function must not read. The
+// callers among them run their callees natively too: until the assembly of
+// AA-2.7a, the test makes each Call `mov r11, ADDRESS` and `call r11`, R11
+// being the lowering's scratch, which holds nothing at a call.
 @(private = "file")
 test_win64_native :: proc(t: ^T) {
 	module, functions, ok := lowered(t, "native")
@@ -134,14 +137,40 @@ test_win64_native :: proc(t: ^T) {
 		{0xFFFFFFFFFFFFFFFF, 0x8000000000000000, 0x7FFFFFFFFFFFFFFF, 1},
 		{0xA5A5A5A5_12345678, 0x5A5A5A5A_87654321, 0xDEADBEEF_0000FFFF, 0x01234567_89ABCDEF},
 	}
-	ran := 0
+	// All the functions in one piece of code, each at its offset.
+	code := make([dynamic]byte, context.temp_allocator)
+	offsets := make([]int, len(module.functions), context.temp_allocator)
+	calls := make([dynamic][2]int, context.temp_allocator) // where an address goes, and its callee
 	for f in functions {
-		target := module.functions[f.index]
-		code := make([dynamic]byte, context.temp_allocator)
+		offsets[f.index] = len(code)
 		for ins in f.code {
-			n := ins.op.(win64.Native)
+			n: win64.Native
+			switch op in ins.op {
+			case win64.Native:
+				n = op
+			case win64.Call:
+				// An immediate that needs all 64 bits, so the form is B8+ io.
+				far, _, _ := x64.encode(.MOV, x64.Register.R11, x64.Immediate(0x7FFF_FFFF_FFFF_FFFF))
+				append(&code, ..far.bytes[:far.length])
+				append(&calls, [2]int{len(code) - 8, op.callee})
+				n = {mnemonic = .CALL, operands = {x64.Register.R11, nil}, count = 1}
+			case win64.Trap:
+				fail(t, "%s: the native case has a .trap", module.functions[f.index].name)
+				return
+			}
 			encoded, _, _ := x64.encode(n.mnemonic, ..n.operands[:n.count])
 			append(&code, ..encoded.bytes[:encoded.length])
+		}
+	}
+	addresses := make([]Address, len(calls), context.temp_allocator)
+	for c, i in calls {
+		addresses[i] = {c[0], offsets[c[1]]}
+	}
+	ran, called_out := 0, 0
+	for f in functions {
+		target := module.functions[f.index]
+		for ins in f.code {
+			if _, is_call := ins.op.(win64.Call); is_call { called_out += 1 }
 		}
 		for args in ARGS {
 			masked := make([]u64, target.params, context.temp_allocator)
@@ -150,7 +179,7 @@ test_win64_native :: proc(t: ^T) {
 			}
 			outcome := interp.run(module, f.index, masked, allocator = context.temp_allocator)
 			want := outcome.(interp.Results).values[0]
-			got, called := call_with_four(code[:], args)
+			got, called := call_at(code[:], offsets[f.index], addresses, args)
 			if !called {
 				skip(t, "this system cannot run x64 code natively")
 				return
@@ -160,7 +189,7 @@ test_win64_native :: proc(t: ^T) {
 			ran += 1
 		}
 	}
-	expect(t, ran >= 20, "only %d native runs", ran)
+	expect(t, ran >= 28 && called_out >= 4, "only %d native runs, with %d calls in the code", ran, called_out)
 }
 
 @(private = "file")
