@@ -20,6 +20,8 @@ add_pdb_tests :: proc(suite: ^Suite) {
 	add(suite, "pdb.synthetic.table", test_pdb_table)
 	add(suite, "pdb.synthetic.malformed", test_pdb_malformed)
 	add(suite, "pdb.synthetic.cut-headers", test_pdb_cut_headers)
+	add(suite, "pdb.synthetic.cut-records", test_pdb_cut_records)
+	add(suite, "pdb.synthetic.block-sizes", test_pdb_block_sizes)
 	add(suite, "pdb.synthetic.out-of-memory", test_pdb_out_of_memory)
 	add(suite, "pdb.read-file.missing", test_pdb_missing_file)
 	add(suite, "pdb.describe", test_pdb_describe)
@@ -236,8 +238,8 @@ test_pdb_malformed :: proc(t: ^T) {
 	}
 }
 
-// The PDB info stream and the DBI stream cut inside each field of their
-// headers that MALFORMED does not already cut: the error names the structure
+// The PDB info stream, the DBI stream and /names cut inside each field of
+// their headers that MALFORMED does not already cut: the error names the structure
 // and the field's place, and the stream read before it is freed.
 @(private = "file")
 test_pdb_cut_headers :: proc(t: ^T) {
@@ -268,6 +270,11 @@ test_pdb_cut_headers :: proc(t: ^T) {
 		{S_DBI, 50, "DBI header", 48},
 		{S_DBI, 54, "DBI header", 52},
 		{S_DBI, 60, "DBI header", 56},
+		// The /names header: its signature, the hash's version and the
+		// strings' size.
+		{S_NAMES, 2, "/names header", 0},
+		{S_NAMES, 6, "/names header", 4},
+		{S_NAMES, 10, "/names header", 8},
 	}
 	for cut in cuts {
 		s := synthetic()
@@ -280,6 +287,52 @@ test_pdb_cut_headers :: proc(t: ^T) {
 	refused_with(t, assemble(&s)[:], {.Truncated, "named stream map", S_INFO, 69}, "the deleted set")
 }
 
+// The MSF superblock and module A's record in the DBI module list, cut inside
+// each field the other tests leave whole: the error names the structure and
+// the field's place.
+@(private = "file")
+test_pdb_cut_records :: proc(t: ^T) {
+	// After the magic: the block size, the free block map, the block count,
+	// the directory's size, an unused word and the block map.
+	for at in ([]int{32, 36, 40, 44, 48, 52}) {
+		s := synthetic()
+		file := assemble(&s)
+		resize(&file, at + 2)
+		refused_with(t, file[:], {.Truncated, "MSF superblock", -1, at}, at)
+	}
+	// Module A's record starts at 64 in the DBI stream and is cut by a
+	// shorter module list; the section contributions grow by what the list
+	// loses, so the optional debug header stays at 300. Its stream, the
+	// sizes of its symbols, C11 and C13 lines, the 16 bytes after them, its
+	// name at 128 and the padding to 4 bytes at 141.
+	Record_Cut :: struct {
+		length, at: int,
+	}
+	for cut in ([]Record_Cut{{35, 98}, {38, 100}, {42, 104}, {46, 108}, {50, 112}, {66, 128}, {77, 141}}) {
+		s := synthetic()
+		set32(s.streams[S_DBI].bytes[:], 24, u32(cut.length))
+		set32(s.streams[S_DBI].bytes[:], 28, u32(4 + 232 - cut.length))
+		refused_with(t, assemble(&s)[:], {.Truncated, "DBI module", S_DBI, cut.at}, cut)
+	}
+}
+
+// Each block size MSF allows passes the superblock's check, and the sizes
+// beside each of them, below them and past them are refused.
+@(private = "file")
+test_pdb_block_sizes :: proc(t: ^T) {
+	sizes := []u32{0, 256, 511, 512, 513, 1023, 1024, 1025, 2047, 2048, 2049, 4095, 4096, 4097, 8191, 8192, 8193, 16383, 16384, 16385, 32767, 32768, 32769, 65536, 0xFFFF_FFFF}
+	for size in sizes {
+		s := synthetic()
+		file := assemble(&s)
+		set32(file[:], 32, size)
+		table, err := pdb.read(file[:])
+		pdb.destroy(table)
+		allowed := size >= 512 && size <= 32768 && size & (size - 1) == 0
+		refused := err == pdb.Error{.Bad_Value, "MSF block size", -1, 32}
+		expect(t, refused != allowed, "block size %d: %v", size, err)
+	}
+}
+
 @(private = "file")
 refused_with :: proc(t: ^T, file: []byte, want: pdb.Error, name: any) {
 	table, err := pdb.read(file)
@@ -288,22 +341,36 @@ refused_with :: proc(t: ^T, file: []byte, want: pdb.Error, name: any) {
 }
 
 // Every allocation the reader makes fails in turn: each gives
-// .Out_Of_Memory and frees what it had, until the read succeeds.
+// .Out_Of_Memory and frees what it had, until the read succeeds. Once in the
+// synthetic PDB, and once with module A a single line, which is kept only at
+// the end of its subsection, as the first line of the table.
 @(private = "file")
 test_pdb_out_of_memory :: proc(t: ^T) {
-	s := synthetic()
-	file := assemble(&s)
+	for one_line in ([]bool{false, true}) {
+		s := synthetic()
+		if one_line {
+			only_lines(&s, lines_data(0x10, 1, false, 4, {0, {{0, 1}}}))
+			build_streams(&s)
+		}
+		if !reads_with_each_allocation_failing(t, assemble(&s)[:], one_line) { return }
+	}
+}
+
+// Whether reading file fails with .Out_Of_Memory for each count of
+// allocations that succeed before the rest fail, until enough read it.
+@(private = "file")
+reads_with_each_allocation_failing :: proc(t: ^T, file: []byte, name: any) -> bool {
 	for n in 0 ..< 1000 {
 		failing := Failing_Allocator{backing = context.allocator, left = n}
-		table, err := pdb.read(file[:], failing_allocator(&failing))
+		table, err := pdb.read(file, failing_allocator(&failing))
 		if err.kind == .None {
 			pdb.destroy(table)
-			expect(t, n >= 7, "the read succeeded with %d allocations", n)
-			return
+			return expect(t, n >= 7, "%v: the read succeeded with %d allocations", name, n)
 		}
-		if !expect(t, err.kind == .Out_Of_Memory, "with %d allocations: %v", n, err) { return }
+		if !expect(t, err.kind == .Out_Of_Memory, "%v: with %d allocations: %v", name, n, err) { return false }
 	}
-	fail(t, "the read needs more than 1000 allocations")
+	fail(t, "%v: the read needs more than 1000 allocations", name)
+	return false
 }
 
 @(private)

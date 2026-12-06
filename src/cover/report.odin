@@ -154,8 +154,6 @@ NOT_GATED :: "src/testing/suite_"
 // fails once all ran, until the file is taken off (docs/DECISIONS.md D21).
 // The lines a change makes count all their branches, here too.
 BRANCHES_OWED := [?]string {
-	"src/debug/pdb/lines.odin",
-	"src/debug/pdb/msf.odin",
 	"src/format/pe/pe.odin",
 	"src/process/process_windows.odin",
 	"src/target/x64/decode/decode.odin",
