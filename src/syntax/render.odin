@@ -46,7 +46,7 @@ render_one :: proc(out: io.Writer, file: string, lines: Lines, d: Diagnostic) {
 	line, col := position(lines, d.span.start)
 	fmt.wprintf(out, "%s:%d:%d: error %v: %s\n", file, line, col, d.code, fill(CATALOGUE[d.code].template, d.args, context.temp_allocator))
 	// A file the tool could not read has no lines to show.
-	if d.code >= .E0901 { return }
+	if d.code == .E0901 || d.code == .E0902 { return }
 
 	last, last_col := position(lines, max(d.span.start, d.span.end - 1))
 	shown := last

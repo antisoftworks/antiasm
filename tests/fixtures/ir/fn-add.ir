@@ -1,0 +1,12 @@
+module add
+fn add C
+  Param a:u32
+  Param b:u32
+  Result r:u32
+  Mov r <- a
+  Add.Wrap r <- b
+  Ret
+fn main C entry
+  Result code:u32
+  Call add code <- 0x2 0x3
+  Ret

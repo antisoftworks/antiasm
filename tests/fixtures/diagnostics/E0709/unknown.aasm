@@ -1,0 +1,22 @@
+module unknown
+
+// Rejected (E0506), with no contract: what it writes is not known, so a call
+// to it is not held to #writes, and the one mistake gives one diagnostic.
+broken :: fn(p: ptr, n: u64) -> (r: u64) {
+	mov r, n
+	add r, 1
+	ret
+}
+
+layer :: fn(p: ptr) -> (r: u64) {
+	call r, broken(p, 1)
+	ret
+}
+
+keep :: fn(p: ptr) -> (r: u64)
+	#writes none
+	{
+	call r, layer(p)
+	call r, broken(p, 2)
+	ret
+}

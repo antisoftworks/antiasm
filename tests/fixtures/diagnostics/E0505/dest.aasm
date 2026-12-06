@@ -1,0 +1,13 @@
+module dest
+
+N :: u64 1
+
+f :: fn(a: u64, p: ptr) -> (r: u64) {
+	mov 5, a
+	add.wrap N, 1
+	sub.wrap [p], 1
+	mov nil, p
+	call N, f(a, p)
+	mov r, a
+	ret
+}

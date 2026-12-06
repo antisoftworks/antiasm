@@ -1,0 +1,16 @@
+module desttype
+
+divmod :: fn(a: u64) -> (q: u64, r: u64) {
+	mov q, a
+	mov r, a
+	ret
+}
+
+f :: fn(x: u64) -> (s: u64) [q: u32, n: u64] {
+	call (q, s), divmod(x)
+	call (n, missing), divmod(x)
+	call (n, ONE), divmod(x)
+	ret
+}
+
+ONE :: u64 1

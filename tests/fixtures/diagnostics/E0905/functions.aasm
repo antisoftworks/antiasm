@@ -1,0 +1,30 @@
+module functions
+
+table :: rodata u8 [1, 2]
+
+kernel :: fn(a: ptr, n: u64)
+	#reads a[0 : n], table
+	#writes a
+	#align a 16
+	#cpu avx2
+	#clobber win64.volatile
+	---
+
+body :: fn(p: ptr, x: f32) -> (r: u64, y: f32, q: ptr) [buf: slot [8]u8] {
+	mov r, 0
+.again:
+	mov r, [p]
+	mov [p], r
+	add.wrap r, [p]
+	mov q, &table
+	mov q, .again
+	mov y, 1.0
+	mul.wrap r, 3
+	call kernel32.ExitProcess(0)
+	call r, kernel(p, [p])
+	x64 [in r; out r; clobber flags] {
+		add r, 1
+	}
+	mov y, x
+	ret
+}

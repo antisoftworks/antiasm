@@ -1,0 +1,8 @@
+module shadow
+
+STEP :: u64 8
+
+next :: fn(STEP: u64) -> (r: u64) [next: u64] {
+	mov r, STEP
+	ret
+}

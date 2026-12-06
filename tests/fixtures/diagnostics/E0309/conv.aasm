@@ -1,0 +1,8 @@
+module conv
+
+f :: fn "win46" (a: u32) -> (r: u32) {
+	mov r, a
+	ret
+}
+
+g :: fn "fastcall" (a: u32) ---

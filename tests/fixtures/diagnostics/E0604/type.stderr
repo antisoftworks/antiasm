@@ -1,0 +1,12 @@
+type.aasm:4:14: error E0604: STEP is u64, but u32 is needed here
+4 | SMALL :: u32 STEP
+  |              ^^^^
+type.aasm:7:9: error E0604: STEP is u64, but u32 is needed here
+7 |     mov r, STEP
+  |            ^^^^
+type.aasm:8:10: error E0604: STEP is u64, but a function is needed here
+8 |     call r, STEP(a)
+  |             ^^^^
+type.aasm:9:10: error E0604: a is u32, but a function is needed here
+9 |     call r, a(a)
+  |             ^

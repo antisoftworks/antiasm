@@ -1,0 +1,15 @@
+entry.aasm:3:1: error E0706: #entry function main must take no parameters and return one u32
+3 | main :: fn(a: u32) -> (code: u32)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+entry.aasm:10:1: error E0706: #entry function start must take no parameters and return one u32
+10 | start :: fn() -> (code: u64)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+entry.aasm:11:2: error E0310: #entry is on both start and main
+11 |     #entry
+   |     ^^^^^^
+entry.aasm:14:1: error E0706: #entry function none must take no parameters and return one u32
+14 | none :: fn()
+   | ^^^^^^^^^^^^
+entry.aasm:15:2: error E0310: #entry is on both none and main
+15 |     #entry
+   |     ^^^^^^

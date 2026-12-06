@@ -1,0 +1,8 @@
+module policy
+
+f :: fn(a: u32) -> (r: u32) {
+	mov r, a
+	add r, 1
+	sub r, a
+	ret
+}

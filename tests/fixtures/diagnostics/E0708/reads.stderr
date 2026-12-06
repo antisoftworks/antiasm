@@ -1,0 +1,12 @@
+reads.aasm:12:2: error E0708: pure reads any, outside its #reads
+12 |     call unknown(p)
+   |     ^^^^^^^^^^^^^^^
+note: reads.aasm:10:2: #reads is here
+reads.aasm:19:2: error E0708: only_first reads q, outside its #reads
+19 |     call reads_a(q, p)
+   |     ^^^^^^^^^^^^^^^^^^
+note: reads.aasm:17:2: #reads is here
+reads.aasm:31:2: error E0708: none_local reads local, outside its #reads
+31 |     call reads_a(local, p)
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+note: reads.aasm:28:2: #reads is here

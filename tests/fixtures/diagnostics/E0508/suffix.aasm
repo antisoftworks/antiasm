@@ -1,0 +1,8 @@
+module suffix
+
+f :: fn(a: u32) -> (r: u32) {
+	mov.wrap r, a
+	add.u32.wrap r, 1
+	sub.trap.wrap r, 1
+	ret.u32
+}

@@ -1,0 +1,71 @@
+module slice
+
+BASE :: u32 40
+ANSWER :: u32 BASE + 2
+MINUS_ONE :: i32 0xFFFFFFFF
+LOW :: i8 -128
+STEP :: i64 -(3 - 5) * 7
+BIG :: u64 0xFFFFFFFFFFFFFFFF
+MASK :: u16 0b1010
+
+answer :: fn() -> (code: u32)
+	#entry
+	#export
+	{
+	mov code, ANSWER
+	ret
+}
+
+pair :: fn "vectorcall" (a: i32, b: i32) -> (lo: i32, hi: i32)
+	#export "pair_i32"
+	#reads none
+	#writes none
+	#fp reassociate
+	{
+	mov lo, a
+	sub.trap lo, b
+	mov hi, MINUS_ONE
+	add.wrap hi, -1
+	ret
+}
+
+copy :: fn "win64" (dst: ptr, src: ptr)
+	#reads src
+	#writes dst
+	---
+
+any_memory :: fn "c" (p: ptr)
+	#reads any
+	#writes any
+	#fp strict
+	---
+
+relay :: fn(d: ptr, s: ptr) [n: ptr] {
+	call copy(d, s)
+	call relay(d, s)
+	mov n, nil
+	call copy(d, nil)
+	ret
+}
+
+user :: fn(d: ptr, s: ptr)
+	#reads s
+	#writes d
+	{
+	call relay(d, s)
+	ret
+}
+
+wide :: fn(x: u64, m: u16) -> (s: i32, y: u64, n: u16) [lo: i32, hi: i32, small: i8, z: i64] {
+	call (lo, hi), pair(1, -2)
+	mov s, lo
+	add.trap s, hi
+	mov y, x
+	sub.wrap y, BIG
+	mov n, m
+	add.wrap n, MASK
+	mov small, LOW
+	mov y, 18446744073709551615 - BIG + 9
+	mov z, STEP
+	ret
+}

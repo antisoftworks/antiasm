@@ -1,0 +1,8 @@
+module end
+
+f :: fn(a: u32) -> (r: u32) {
+	mov r, a
+}
+
+g :: fn() {
+}

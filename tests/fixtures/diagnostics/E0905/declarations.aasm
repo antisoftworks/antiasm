@@ -1,0 +1,21 @@
+module declarations
+
+use other "other.aasm"
+
+Pair :: layout #size 16 #align 8 {
+	a: u64 @0,
+	b: u64 @8,
+}
+
+import kernel32 "kernel32.dll" {
+	ExitProcess :: fn "win64" (code: u32)
+}
+
+greeting :: rodata "hi"
+counter :: data u64 0
+RATIO :: f64 0.5
+NOWHERE :: ptr 0
+B :: u64 Pair.b
+S :: u64 size_of(Pair)
+A :: u64 align_of(Pair)
+L :: u64 len(greeting)

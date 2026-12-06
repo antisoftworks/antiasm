@@ -1,0 +1,11 @@
+module result
+
+f :: fn(a: u32) -> (r: u32, s: u32) {
+	mov r, a
+	ret
+}
+
+g :: fn(a: u32) -> (r: u32) {
+	ret
+	mov r, a
+}

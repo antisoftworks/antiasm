@@ -1,0 +1,70 @@
+module slice
+const BASE u32 0x28
+const ANSWER u32 0x2A
+const MINUS_ONE i32 0xFFFFFFFF
+const LOW i8 0x80
+const STEP i64 0xE
+const BIG u64 0xFFFFFFFFFFFFFFFF
+const MASK u16 0xA
+fn answer C entry export=answer
+  Result code:u32
+  Mov code <- 0x2A
+  Ret
+fn pair Vectorcall export=pair_i32 reassociate
+  Param a:i32
+  Param b:i32
+  Result lo:i32
+  Result hi:i32
+  reads none
+  writes none
+  Mov lo <- a
+  Sub.Trap lo <- b
+  Mov hi <- 0xFFFFFFFF
+  Add.Wrap hi <- 0xFFFFFFFF
+  Ret
+fn copy Win64
+  Param dst:ptr
+  Param src:ptr
+  reads src
+  writes dst
+fn any_memory C
+  Param p:ptr
+  reads any
+  writes any
+fn relay C
+  Param d:ptr
+  Param s:ptr
+  Local n:ptr
+  Call copy <- d s
+  Call relay <- d s
+  Mov n <- 0x0
+  Call copy <- d 0x0
+  Ret
+fn user C
+  Param d:ptr
+  Param s:ptr
+  reads s
+  writes d
+  Call relay <- d s
+  Ret
+fn wide C
+  Param x:u64
+  Param m:u16
+  Result s:i32
+  Result y:u64
+  Result n:u16
+  Local lo:i32
+  Local hi:i32
+  Local small:i8
+  Local z:i64
+  Call pair lo hi <- 0x1 0xFFFFFFFE
+  Mov s <- lo
+  Add.Trap s <- hi
+  Mov y <- x
+  Sub.Wrap y <- 0xFFFFFFFFFFFFFFFF
+  Mov n <- m
+  Add.Wrap n <- 0xA
+  Mov small <- 0x80
+  Mov y <- 0x9
+  Mov z <- 0xE
+  Ret

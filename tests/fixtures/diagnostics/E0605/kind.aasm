@@ -1,0 +1,12 @@
+module kind
+
+f :: fn(p: ptr) -> (q: ptr, r: u32) {
+	mov q, 0
+	mov r, 1.5
+	mov r, nil
+	mov q, nil
+	mov q, 4 + p
+	ret
+}
+
+P :: u32 2.5

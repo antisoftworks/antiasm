@@ -1,0 +1,36 @@
+module writes
+
+writes_a :: fn(a: ptr, b: ptr)
+	#writes a
+	---
+
+// No contract: it writes what its calls write, through its parameters.
+pass :: fn(x: ptr, y: ptr) {
+	call writes_a(y, x)
+	call writes_a(nil, x)
+	ret
+}
+
+// And this one, through a local register, writes what its callers cannot name.
+hide :: fn(x: ptr) [t: ptr] {
+	mov t, x
+	call writes_a(t, x)
+	call writes_a(x, t)
+	ret
+}
+
+loop :: fn(x: ptr, y: ptr) {
+	call loop(y, x)
+	call pass(x, y)
+	ret
+}
+
+keep :: fn(p: ptr, q: ptr)
+	#writes p
+	{
+	call pass(p, q)
+	call pass(q, p)
+	call hide(p)
+	call loop(p, q)
+	ret
+}

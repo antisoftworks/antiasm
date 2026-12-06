@@ -19,6 +19,7 @@ EXIT_USAGE :: 2
 
 // What one test sees.
 T :: struct {
+	name:     string, // the test's own name, for a procedure that serves several
 	root:     string, // the repository's root
 	exe:      string, // the running aasm, for tests that run it
 	version:  string, // its version
@@ -72,6 +73,7 @@ run :: proc(suite: Suite, filter: string, base: T, out: io.Writer) -> int {
 		ran += 1
 
 		t := base
+		t.name = test.name
 		t.skipped = ""
 		t.failures = make([dynamic]string, context.allocator)
 		defer {

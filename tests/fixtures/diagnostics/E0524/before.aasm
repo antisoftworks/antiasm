@@ -1,0 +1,14 @@
+module before
+
+f :: fn(a: u32) -> (r: u32) [x: u32, y: u32] {
+	mov r, x
+	add.wrap r, x
+	add.wrap y, a
+	mov r, a
+	ret
+}
+
+g :: fn(a: u32) -> (r: u32) {
+	add.wrap r, a
+	ret
+}

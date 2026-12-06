@@ -1,0 +1,6 @@
+policy.aasm:5:2: error E0506: add needs .wrap or .trap
+5 |     add r, 1
+  |     ^^^
+policy.aasm:6:2: error E0506: sub needs .wrap or .trap
+6 |     sub r, a
+  |     ^^^

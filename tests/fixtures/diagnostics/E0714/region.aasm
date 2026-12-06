@@ -1,0 +1,6 @@
+module region
+
+f :: fn(p: ptr, n: u64) -> (r: u64)
+	#reads n, p, nothing
+	#writes r
+	---

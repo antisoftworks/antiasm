@@ -1,0 +1,8 @@
+twice.aasm:3:17: error E0312: a is declared twice in f
+3 | f :: fn(a: u32, a: u32) -> (r: u32) [r: u32] {
+  |                 ^
+note: twice.aasm:3:9: first declared here
+twice.aasm:3:38: error E0312: r is declared twice in f
+3 | f :: fn(a: u32, a: u32) -> (r: u32) [r: u32] {
+  |                                      ^
+note: twice.aasm:3:29: first declared here

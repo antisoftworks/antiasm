@@ -1,0 +1,13 @@
+module ptrs
+
+next :: fn(p: ptr, q: ptr) -> (r: ptr) {
+	mov r, p
+	add.wrap r, q
+	ret
+}
+
+half :: fn(x: f64) -> (r: f64) {
+	mov r, x
+	sub.trap r, x
+	ret
+}

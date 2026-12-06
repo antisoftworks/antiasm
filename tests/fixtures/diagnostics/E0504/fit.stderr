@@ -1,0 +1,18 @@
+fit.aasm:4:9: error E0504: 256 does not fit u8
+4 |     mov a, 256
+  |            ^^^
+fit.aasm:5:9: error E0504: -129 does not fit i8
+5 |     mov b, -129
+  |            ^^^^
+fit.aasm:7:9: error E0504: 18446744073709551616 does not fit u64
+7 |     mov d, 18446744073709551616
+  |            ^^^^^^^^^^^^^^^^^^^^
+fit.aasm:8:9: error E0504: 300 does not fit u8
+8 |     mov e, 200 + 100
+  |            ^^^^^^^^^
+fit.aasm:9:9: error E0504: 256 does not fit i8
+9 |     mov g, 0x100
+  |            ^^^^^
+fit.aasm:10:9: error E0504: -1 does not fit u8
+10 |     mov a, -1
+   |            ^^

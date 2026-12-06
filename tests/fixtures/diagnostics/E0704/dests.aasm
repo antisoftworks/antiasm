@@ -1,0 +1,13 @@
+module dests
+
+divmod :: fn(a: u64) -> (q: u64, r: u64) {
+	mov q, a
+	mov r, a
+	ret
+}
+
+f :: fn(x: u64) -> (s: u64) {
+	call s, divmod(x)
+	call divmod(x)
+	ret
+}

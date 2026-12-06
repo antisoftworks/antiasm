@@ -122,7 +122,7 @@ test_syntax_catalogue :: proc(t: ^T) {
 	if !ok { return }
 	for code in syntax.Code {
 		entry := syntax.CATALOGUE[code]
-		stage := "lex" if entry.stage == .Lex else "parse"
+		stage := STAGE_NAMES[entry.stage]
 		row := fmt.tprintf("\n| %v | %s | `%s` |", code, stage, entry.template)
 		expect(t, strings.contains(doc, row), "docs/diagnostics.md has no row%s", row)
 	}
@@ -163,7 +163,6 @@ rendered :: proc(file, source: string, diagnostics: []syntax.Diagnostic) -> stri
 }
 
 // source with edits made, each span read against source as it was.
-@(private = "file")
 apply :: proc(source: string, edits: []syntax.Edit) -> string {
 	out := strings.builder_make(context.temp_allocator)
 	at := 0
@@ -176,7 +175,6 @@ apply :: proc(source: string, edits: []syntax.Edit) -> string {
 	return strings.to_string(out)
 }
 
-@(private = "file")
 count :: proc(diagnostics: []syntax.Diagnostic, code: syntax.Code) -> int {
 	n := 0
 	for d in diagnostics { n += int(d.code == code) }
@@ -245,7 +243,7 @@ test_syntax_diagnostics :: proc(t: ^T) {
 		}
 	}
 	for code in syntax.Code {
-		if code < .E0901 { expect(t, given[code], "no case in %s gives %v", folder, code) }
+		if syntax.CATALOGUE[code].stage <= .Parse && code < .E0901 { expect(t, given[code], "no case in %s gives %v", folder, code) }
 	}
 }
 

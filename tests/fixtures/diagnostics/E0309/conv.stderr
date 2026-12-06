@@ -1,0 +1,9 @@
+conv.aasm:3:9: error E0309: unknown calling convention win46; it is win64, c or vectorcall
+3 | f :: fn "win46" (a: u32) -> (r: u32) {
+  |         ^^^^^^^
+maybe: replace 3:9-3:16 with "\"win64\""
+3 | f :: fn "win64" (a: u32) -> (r: u32) {
+  |         +++++++
+conv.aasm:8:9: error E0309: unknown calling convention fastcall; it is win64, c or vectorcall
+8 | g :: fn "fastcall" (a: u32) ---
+  |         ^^^^^^^^^^

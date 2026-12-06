@@ -1,0 +1,9 @@
+notconst.aasm:4:9: error E0602: a is not a constant and cannot be used in a constant expression
+4 |     mov r, a + 1
+  |            ^
+notconst.aasm:5:14: error E0602: f is not a constant and cannot be used in a constant expression
+5 |     add.wrap r, f
+  |                 ^
+notconst.aasm:9:14: error E0602: f is not a constant and cannot be used in a constant expression
+9 | TWICE :: u64 f * 2
+  |              ^

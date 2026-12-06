@@ -1,0 +1,7 @@
+module count
+
+f :: fn(a: u32) -> (r: u32) {
+	mov r
+	add.wrap r, a, a
+	ret r
+}

@@ -1,0 +1,9 @@
+unknown.aasm:4:2: error E0510: unknown operation mvo
+4 |     mvo r, a
+  |     ^^^
+maybe: replace 4:2-4:5 with "mov"
+4 |     mov r, a
+  |     +++
+unknown.aasm:5:2: error E0510: unknown operation frob
+5 |     frob r
+  |     ^^^^

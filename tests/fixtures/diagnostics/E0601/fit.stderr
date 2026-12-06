@@ -1,0 +1,12 @@
+fit.aasm:3:13: error E0601: SMALL is 256, which does not fit u8
+3 | SMALL :: u8 256
+  |             ^^^
+fit.aasm:4:17: error E0601: NEGATIVE is -1, which does not fit u32
+4 | NEGATIVE :: u32 -1
+  |                 ^^
+fit.aasm:5:15: error E0601: PATTERN is 256, which does not fit i8
+5 | PATTERN :: i8 0x100
+  |               ^^^^^
+fit.aasm:6:16: error E0601: PRODUCT is 18446744073709551616, which does not fit u64
+6 | PRODUCT :: u64 4294967296 * 4294967296
+  |                ^^^^^^^^^^^^^^^^^^^^^^^

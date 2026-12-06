@@ -1,0 +1,9 @@
+region.aasm:4:9: error E0714: region n is not a ptr parameter or a data name
+4 |     #reads n, p, nothing
+  |            ^
+region.aasm:4:15: error E0714: region nothing is not a ptr parameter or a data name
+4 |     #reads n, p, nothing
+  |                  ^^^^^^^
+region.aasm:5:10: error E0714: region r is not a ptr parameter or a data name
+5 |     #writes r
+  |             ^

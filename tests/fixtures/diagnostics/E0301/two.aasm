@@ -1,0 +1,7 @@
+module two
+
+// ab is one edit from both a and b, so no name is offered.
+f :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, ab
+	ret
+}

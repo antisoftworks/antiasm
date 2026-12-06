@@ -1,0 +1,6 @@
+ptr.aasm:5:11: error E0502: add does not take ptr
+5 |     add.wrap r, q
+  |              ^
+ptr.aasm:11:11: error E0502: sub does not take f64
+11 |     sub.trap r, x
+   |              ^

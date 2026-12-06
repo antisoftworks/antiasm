@@ -1,0 +1,6 @@
+shadow.aasm:5:12: error E0303: STEP in next repeats a top-level name of the module
+5 | next :: fn(STEP: u64) -> (r: u64) [next: u64] {
+  |            ^^^^
+shadow.aasm:5:36: error E0303: next in next repeats a top-level name of the module
+5 | next :: fn(STEP: u64) -> (r: u64) [next: u64] {
+  |                                    ^^^^

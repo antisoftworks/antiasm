@@ -1,0 +1,12 @@
+writes.aasm:31:2: error E0709: keep writes q, outside its #writes
+31 |     call pass(p, q)
+   |     ^^^^^^^^^^^^^^^
+note: writes.aasm:29:2: #writes is here
+writes.aasm:33:2: error E0709: keep writes any, outside its #writes
+33 |     call hide(p)
+   |     ^^^^^^^^^^^^
+note: writes.aasm:29:2: #writes is here
+writes.aasm:34:2: error E0709: keep writes q, outside its #writes
+34 |     call loop(p, q)
+   |     ^^^^^^^^^^^^^^^
+note: writes.aasm:29:2: #writes is here
