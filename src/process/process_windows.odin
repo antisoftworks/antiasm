@@ -63,6 +63,16 @@ Attribute_List :: struct #align (8) {
 	bytes: [64]byte,
 }
 
+// The calls of start made to fail, for the tests. Each is given what Windows
+// refuses, so the call itself fails.
+Fault :: enum u8 {
+	Create_Job, // making the job: a name in a namespace that is not there
+	Limit_Job, // making it end its programs when it is closed: no room for the limits
+	List_Attributes, // making the program's list of attributes: no room for it
+	Join_Job, // naming the job in that list: no room for its handle
+}
+Faults :: bit_set[Fault]
+
 foreign import kernel32 "system:Kernel32.lib"
 
 @(private, default_calling_convention = "system")
@@ -83,7 +93,9 @@ command_line :: proc(command: []string, allocator := context.allocator) -> strin
 				slashes += 1
 			} else {
 				if c == '"' {
-					for _ in 0 ..= slashes { append(&b, '\\') }
+					// The backslashes before a quote are doubled, and the quote escaped.
+					for _ in 0 ..< slashes { append(&b, '\\') }
+					append(&b, '\\')
 				}
 				slashes = 0
 			}
@@ -98,8 +110,9 @@ command_line :: proc(command: []string, allocator := context.allocator) -> strin
 // Starts command suspended in its job; debug makes this thread the debugger
 // of it and of the programs it starts (DEBUG_PROCESS). It runs in directory,
 // or in this program's working folder when that is "".
-// ok is false when it could not be started.
-start :: proc(command: []string, debug: bool, directory := "") -> (child: Child, ok: bool) {
+// ok is false when it could not be started. faults are the calls made to fail,
+// for the tests.
+start :: proc(command: []string, debug: bool, directory := "", faults := Faults{}) -> (child: Child, ok: bool) {
 	// The system's folder for temporary files, which Windows can fail to name
 	// ("" with no error).
 	temp, temp_err := os.temp_dir(context.temp_allocator)
@@ -112,14 +125,16 @@ start :: proc(command: []string, debug: bool, directory := "") -> (child: Child,
 	handle := win.HANDLE(os.fd(capture))
 	win.SetHandleInformation(handle, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT)
 
-	child.job = CreateJobObjectW(nil, nil)
+	job_name: cstring16 = win.L(`aasm\no-such-namespace`) if .Create_Job in faults else nil
+	child.job = CreateJobObjectW(nil, job_name)
 	limits := Job_Extended_Limits{basic = {flags = JOB_LIMIT_KILL_ON_CLOSE}}
+	limits_size: u32 = 0 if .Limit_Job in faults else size_of(limits)
 
 	// The program is made inside its job, so it never runs outside it.
 	attributes: Attribute_List
-	size := uint(size_of(attributes))
+	size: uint = 0 if .List_Attributes in faults else size_of(attributes)
+	handle_size: uint = 0 if .Join_Job in faults else size_of(win.HANDLE)
 	listed := win.InitializeProcThreadAttributeList(&attributes, 1, 0, &size)
-	defer if listed { win.DeleteProcThreadAttributeList(&attributes) }
 	startup := win.STARTUPINFOEXW{
 		StartupInfo = {
 			cb         = size_of(win.STARTUPINFOEXW),
@@ -136,10 +151,12 @@ start :: proc(command: []string, debug: bool, directory := "") -> (child: Child,
 	folder: win.wstring = nil if directory == "" else win.utf8_to_wstring(directory, context.temp_allocator)
 	started :=
 		child.job != nil &&
-		SetInformationJobObject(child.job, JOB_EXTENDED_LIMIT_INFORMATION, &limits, size_of(limits)) &&
+		SetInformationJobObject(child.job, JOB_EXTENDED_LIMIT_INFORMATION, &limits, limits_size) &&
 		listed &&
-		win.UpdateProcThreadAttribute(&attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &child.job, size_of(win.HANDLE), nil, nil) &&
+		win.UpdateProcThreadAttribute(&attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &child.job, handle_size, nil, nil) &&
 		win.CreateProcessW(nil, line, nil, nil, true, flags, nil, folder, &startup.StartupInfo, &info)
+	// Once the program is made, its list is no longer needed.
+	if listed { win.DeleteProcThreadAttributeList(&attributes) }
 	if !started {
 		close(&child)
 		return

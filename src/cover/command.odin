@@ -123,7 +123,7 @@ measure :: proc(options: Options, pin: toolchain.Pin, out, errors: io.Writer) ->
 	result, trace_err := trace(tests, points, procedures, TIMEOUT_MS, context.temp_allocator)
 	if trace_err != .None { return complain(errors, EXIT_FAILED, trace_problem(trace_err, result, table, chosen)) }
 
-	report := collect(line_states(table, chosen, points, result), exclusions, result, table, chosen, changed, BRANCHES_OWED[:])
+	report := collect(line_states(table, chosen, points, result), exclusions, result, table, chosen, changed)
 	if options.json {
 		write_json(out, report, options.budget)
 	} else {

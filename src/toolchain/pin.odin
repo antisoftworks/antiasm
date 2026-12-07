@@ -54,7 +54,9 @@ find_root :: proc(from: string, allocator := context.allocator) -> (root: string
 			return root, err == nil
 		}
 		parent := filepath.dir(dir)
-		if parent == dir || parent == "" || parent == "." { return }
+		// The top: a drive's root is its own parent; a device's or a share's
+		// root has none, its whole path being its volume.
+		if parent == dir || parent == "" { return }
 		dir = parent
 	}
 }
