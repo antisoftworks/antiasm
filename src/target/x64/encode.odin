@@ -9,10 +9,17 @@ Rip_Relative :: struct {
 	disp: i32,
 }
 
+// A code address counted from the end of the instruction: the target of a
+// near call or jump, rel32.
+Relative :: struct {
+	disp: i32,
+}
+
 Operand :: union {
 	Register,
 	Immediate,
 	Rip_Relative,
+	Relative,
 }
 
 // Why an instruction cannot be encoded, from the least to the most specific.
@@ -60,6 +67,7 @@ encode_form :: proc(form: Form, operands: ..Operand) -> (out: Encoded, err: Erro
 	registers: [2]Maybe(Register)
 	immediate: Maybe(Immediate)
 	rip: Maybe(Rip_Relative)
+	relative: Relative // the target of a Rel32, the one operand of D
 	out_of_range := false
 	for kind, i in form.operands {
 		operand: Operand
@@ -79,6 +87,10 @@ encode_form :: proc(form: Form, operands: ..Operand) -> (out: Encoded, err: Erro
 			} else {
 				return {}, .No_Form
 			}
+		case .Rel32:
+			target, is_relative := operand.(Relative)
+			if !is_relative { return {}, .No_Form }
+			relative = target
 		case .AL, .AX, .EAX, .RAX:
 			r, is_register := operand.(Register)
 			if !is_register || register_width(r) != KIND_BITS[kind] || register_number(r) != 0 { return {}, .No_Form }
@@ -117,12 +129,17 @@ encode_form :: proc(form: Form, operands: ..Operand) -> (out: Encoded, err: Erro
 	// (SDM vol. 2, 2.1.1 and 2.2.1).
 	if width == 16 { emit(&out, 0x66) }
 	if needed { emit(&out, rex) }
+	// The two-byte map's escape (SDM vol. 2, 2.1.2).
+	if form.escape { emit(&out, 0x0F) }
 
 	// ModRM: mod 11 names a register in rm; mod 00 with rm 101 is
 	// [rip + disp32] in 64-bit mode (SDM vol. 2, 2.1.5 and 2.2.1.6).
 	switch form.encoding {
 	case .ZO, .I:
 		emit(&out, form.opcode)
+	case .D:
+		emit(&out, form.opcode)
+		emit_little_endian(&out, i64(relative.disp), 4)
 	case .O, .OI:
 		emit(&out, form.opcode + (low_number & 7))
 	case .MR:

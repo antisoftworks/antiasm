@@ -51,10 +51,3 @@ nibble :: proc(c: byte) -> (value: byte, ok: bool) {
 	}
 	return 0, false
 }
-
-// An address that call_at writes into code before it runs it: the 8 bytes
-// at place become where code is, plus offset.
-Address :: struct {
-	place:  int,
-	offset: int,
-}

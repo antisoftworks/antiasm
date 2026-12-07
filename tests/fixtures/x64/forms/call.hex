@@ -2,6 +2,15 @@
 # 64 bits wide by default in 64-bit mode. ModRM 11 010 rm names a register;
 # 00 010 101 is [rip + disp32], the displacement counted from the end of the
 # instruction (2.2.1.6), as an import's address in the IAT is called.
+# E8 cd is the near call to an address relative to the next instruction, the
+# rel32 sign-extended to 64 bits; `next` is the end of the call.
+
+## CALL rel32
+E8 00 00 00 00      # call next
+E8 08 00 00 00      # call next+8
+E8 FB FF FF FF      # call next-5
+E8 FF FF FF 7F      # call next+0x7FFFFFFF
+E8 00 00 00 80      # call next-0x80000000
 
 ## CALL r/m64
 FF D0               # call rax

@@ -1,0 +1,55 @@
+fn answer
+  0000  B8 2A 00 00 00              mov eax, 42
+  0005  C3                          ret
+fn four
+  0006  48 89 C8                    mov rax, rcx
+  0009  48 01 D0                    add rax, rdx
+  000C  4C 29 C0                    sub rax, r8
+  000F  4C 01 C8                    add rax, r9
+  0012  C3                          ret
+fn widths
+  0013  53                          push rbx
+  0014  56                          push rsi
+  0015  57                          push rdi
+  0016  41 88 CA                    mov r10b, cl
+  0019  41 80 C2 C8                 add r10b, -56
+  001D  0F 82 45 00 00 00           jb next+69  (0068)
+  0023  66 89 D0                    mov ax, dx
+  0026  66 83 E8 FF                 sub ax, -1
+  002A  44 89 C3                    mov ebx, r8d
+  002D  83 C3 FF                    add ebx, -1
+  0030  0F 80 34 00 00 00           jo next+52  (006A)
+  0036  4C 89 CE                    mov rsi, r9
+  0039  48 BF 89 67 45 23 01 00 00 00  mov rdi, 4886718345
+  0043  48 81 C7 FF FF FF 7F        add rdi, 2147483647
+  004A  49 BB 00 00 00 80 00 00 00 00  mov r11, 2147483648
+  0054  4C 29 DF                    sub rdi, r11
+  0057  0F 80 0F 00 00 00           jo next+15  (006C)
+  005D  48 81 C7 00 00 00 80        add rdi, -2147483648
+  0064  5F                          pop rdi
+  0065  5E                          pop rsi
+  0066  5B                          pop rbx
+  0067  C3                          ret
+  0068  0F 0B                       ud2
+  006A  0F 0B                       ud2
+  006C  0F 0B                       ud2
+fn crowded
+  006E  53                          push rbx
+  006F  56                          push rsi
+  0070  48 C7 C1 01 00 00 00        mov rcx, 1
+  0077  48 C7 C2 02 00 00 00        mov rdx, 2
+  007E  49 C7 C0 03 00 00 00        mov r8, 3
+  0085  49 C7 C1 04 00 00 00        mov r9, 4
+  008C  49 C7 C2 05 00 00 00        mov r10, 5
+  0093  48 C7 C3 06 00 00 00        mov rbx, 6
+  009A  48 C7 C6 07 00 00 00        mov rsi, 7
+  00A1  48 89 C8                    mov rax, rcx
+  00A4  48 01 F0                    add rax, rsi
+  00A7  5E                          pop rsi
+  00A8  5B                          pop rbx
+  00A9  C3                          ret
+fn nothing
+  00AA  C3                          ret
+trap 0068 widths: add.trap x, 200
+trap 006A widths: add.trap y, -1
+trap 006C widths: sub.trap w, 0x80000000

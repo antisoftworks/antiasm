@@ -31,7 +31,7 @@ add_x64_tests :: proc(suite: ^Suite) {
 
 // The form fixtures, one file per mnemonic under tests/fixtures/x64/forms.
 @(private = "file")
-FORM_FIXTURES := [?]string{"mov", "add", "sub", "push", "pop", "call", "ret"}
+FORM_FIXTURES := [?]string{"mov", "add", "sub", "push", "pop", "call", "ret", "jo", "jb", "ud2"}
 
 // One line of an x64 fixture: bytes and, after "#", the instruction they
 // encode; a further "#" starts a note. A line "## INSTRUCTION" names the form
@@ -82,7 +82,8 @@ form_named :: proc(name: string) -> int {
 }
 
 // "mnemonic operand, operand" in Intel order: registers by name, integers in
-// decimal or 0x hex with an optional "-", and [rip], [rip + N], [rip - N].
+// decimal or 0x hex with an optional "-", [rip], [rip + N], [rip - N], and
+// next, next+N, next-N for a rel32 counted from the end of the instruction.
 @(private = "file")
 parse_x64 :: proc(text: string) -> (mnemonic: x64.Mnemonic, operands: []x64.Operand, problem: string) {
 	name, _, rest := strings.partition(text, " ")
@@ -115,6 +116,15 @@ parse_x64_operand :: proc(text: string) -> (operand: x64.Operand, ok: bool) {
 		if offset[0] == '-' { value = -value }
 		if !number || value < i64(min(i32)) || value > i64(max(i32)) { return }
 		return x64.Rip_Relative{i32(value)}, true
+	}
+	if strings.has_prefix(text, "next") {
+		offset := strings.trim_space(text[4:])
+		if offset == "" { return x64.Relative{}, true }
+		if offset[0] != '+' && offset[0] != '-' { return }
+		value, number := parse_number(strings.trim_space(offset[1:]))
+		if offset[0] == '-' { value = -value }
+		if !number || value < i64(min(i32)) || value > i64(max(i32)) { return }
+		return x64.Relative{i32(value)}, true
 	}
 	value, number := parse_number(text)
 	return x64.Immediate(value), number
@@ -164,7 +174,7 @@ registers_of :: proc(kind: x64.Kind) -> (set: bit_set[x64.Register]) {
 		set = {.EAX}
 	case .RAX:
 		set = {.RAX}
-	case .None, .Imm8, .Imm16, .Imm32, .Imm64:
+	case .None, .Rel32, .Imm8, .Imm16, .Imm32, .Imm64:
 	}
 	return
 }
@@ -178,6 +188,8 @@ test_x64_forms :: proc(t: ^T) {
 		lines:     int,
 		registers: [2]bit_set[x64.Register],
 		rip:       bool,
+		backward:  bool, // a negative rel32
+		forward:   bool, // a positive one
 	}
 	seen: [len(x64.FORMS)]Seen
 	for name in FORM_FIXTURES {
@@ -199,6 +211,9 @@ test_x64_forms :: proc(t: ^T) {
 					s.registers[slot] += {o}
 				case x64.Rip_Relative:
 					s.rip = true
+				case x64.Relative:
+					s.backward ||= o.disp < 0
+					s.forward ||= o.disp > 0
 				}
 			}
 		}
@@ -211,6 +226,7 @@ test_x64_forms :: proc(t: ^T) {
 			expect(t, missing == {}, "%s, operand %d: no fixture for %v", form.instruction, slot + 1, missing)
 		}
 		if form.operands[0] == .RM64 { expect(t, s.rip, "%s has no fixture with [rip + disp32]", form.instruction) }
+		if form.operands[0] == .Rel32 { expect(t, s.backward && s.forward, "%s has no fixture that goes back and one that goes on", form.instruction) }
 	}
 }
 
@@ -271,6 +287,18 @@ test_x64_rejects :: proc(t: ^T) {
 		{"call rax, rcx", .No_Form},
 		{"ret rax", .No_Form},
 		{"ret 8", .No_Form},
+		// A rel32 is a code address, never an immediate, a register or memory,
+		// and nothing else takes one.
+		{"jo 8", .No_Form},
+		{"jb rax", .No_Form},
+		{"jo [rip]", .No_Form},
+		{"jb", .No_Form},
+		{"jo next, next", .No_Form},
+		{"ud2 next", .No_Form},
+		{"ud2 1", .No_Form},
+		{"mov rax, next", .No_Form},
+		{"add eax, next+1", .No_Form},
+		{"push next", .No_Form},
 		// Immediates larger than their operation, or than any of its forms.
 		{"mov al, 256", .Immediate_Range},
 		{"mov al, -129", .Immediate_Range},
@@ -309,6 +337,9 @@ test_x64_rejects :: proc(t: ^T) {
 		{"MOV r/m64, imm32", "mov rax, -0x80000000", .None},
 		{"MOV r/m8, r8", "mov al, 1", .No_Form},
 		{"RET", "ret", .None},
+		{"UD2", "ud2", .None},
+		{"CALL rel32", "call rax", .No_Form},
+		{"CALL r/m64", "call next", .No_Form},
 	}
 	for n in named {
 		index := form_named(n.form)
@@ -377,7 +408,7 @@ test_x64_prologue :: proc(t: ^T) {
 test_tables_cite :: proc(t: ^T) {
 	context.allocator = context.temp_allocator
 	for form in x64.FORMS {
-		rex_w, in_opcode, has_opcode := false, false, false
+		rex_w, in_opcode, has_opcode, escape, relative := false, false, false, false, false
 		opcode: u8
 		digit := -1
 		modrm_reg := false
@@ -399,6 +430,12 @@ test_tables_cite :: proc(t: ^T) {
 				immediate = 32
 			case "io":
 				immediate = 64
+			case "cd":
+				relative = true
+			case "0F":
+				// The two-byte map's escape, before the opcode.
+				expect(t, !has_opcode && !escape, "%s: 0F after the opcode in %q", form.instruction, form.sdm_opcode)
+				escape = true
 			case "rb", "rw", "rd", "ro":
 				expect(t, in_opcode, "%s: %s without an opcode+", form.instruction, token)
 			case:
@@ -413,6 +450,8 @@ test_tables_cite :: proc(t: ^T) {
 
 		encoding: x64.Encoding
 		switch {
+		case relative:
+			encoding = .D
 		case in_opcode:
 			encoding = .OI if immediate > 0 else .O
 		case modrm_reg:
@@ -427,6 +466,8 @@ test_tables_cite :: proc(t: ^T) {
 		expect(t, has_opcode && opcode == form.opcode, "%s: opcode %02X, the SDM says %q", form.instruction, form.opcode, form.sdm_opcode)
 		expect(t, encoding == form.encoding, "%s: %v, the SDM says %v", form.instruction, form.encoding, encoding)
 		expect(t, rex_w == form.rex_w, "%s: REX.W %v, the SDM says %v", form.instruction, form.rex_w, rex_w)
+		expect(t, escape == form.escape, "%s: escape %v, the SDM says %v", form.instruction, form.escape, escape)
+		expect(t, relative == (form.operands[0] == .Rel32), "%s: %v, the SDM says cd %v", form.instruction, form.operands[0], relative)
 		expect(t, digit < 0 || u8(digit) == form.digit, "%s: digit %d, the SDM says %d", form.instruction, form.digit, digit)
 		got_immediate := 0
 		if form.operands[1] >= .Imm8 { got_immediate = x64.KIND_BITS[form.operands[1]] }
@@ -462,6 +503,7 @@ KIND_WORDS := [x64.Kind]string {
 	.R32   = "r32",
 	.R64   = "r64",
 	.RM64  = "r/m64",
+	.Rel32 = "rel32",
 	.AL    = "AL",
 	.AX    = "AX",
 	.EAX   = "EAX",
@@ -482,7 +524,8 @@ count_operands :: proc(form: x64.Form) -> (count: int) {
 
 // The SDM's "Flags Affected" of each mnemonic: the status flags set according
 // to the result; the others are not affected. CALL and RET change flags only
-// with a task switch, which 64-bit mode does not have.
+// with a task switch, which 64-bit mode does not have; Jcc and UD2 affect
+// none.
 @(private = "file")
 SDM_FLAGS := [x64.Mnemonic]bit_set[x64.Status_Flag] {
 	.MOV  = {},
@@ -492,6 +535,9 @@ SDM_FLAGS := [x64.Mnemonic]bit_set[x64.Status_Flag] {
 	.POP  = {},
 	.CALL = {},
 	.RET  = {},
+	.JO   = {},
+	.JB   = {},
+	.UD2  = {},
 }
 
 // The status flags' bits in RFLAGS (SDM vol. 1, figure 3-8), and DF's.
@@ -699,6 +745,9 @@ DECODE_FIXTURES := [?]string {
 	"forms/pop.hex",
 	"forms/call.hex",
 	"forms/ret.hex",
+	"forms/jo.hex",
+	"forms/jb.hex",
+	"forms/ud2.hex",
 	"select.hex",
 	"prologue.hex",
 	"return-constant.hex",
@@ -731,6 +780,9 @@ same_operand :: proc(decoded, want: x64.Operand, size: int) -> bool {
 		return is && d == w
 	case x64.Rip_Relative:
 		w, is := want.(x64.Rip_Relative)
+		return is && d == w
+	case x64.Relative:
+		w, is := want.(x64.Relative)
 		return is && d == w
 	case x64.Immediate:
 		w, is := want.(x64.Immediate)
@@ -781,6 +833,11 @@ test_x64_decode_mismatch :: proc(t: ^T) {
 		{"FF D0", "call [rip]"}, // memory for a register
 		{"89 C8 C3", "mov eax, ecx"}, // a byte left over
 		{"89", "mov eax, ecx"}, // too few bytes
+		{"E8 08 00 00 00", "call next+4"}, // another rel32
+		{"E8 00 00 00 00", "call [rip]"}, // memory for a rel32
+		{"FF 15 00 00 00 00", "call next"}, // a rel32 for memory
+		{"0F 80 00 00 00 00", "jb next"}, // another condition
+		{"0F 0B", "ret"}, // another instruction
 	}
 	for wrong in wrongs {
 		bytes, _, parsed := parse_hex(wrong.bytes)
@@ -829,7 +886,18 @@ test_x64_decode_edges :: proc(t: ^T) {
 		{"89 05 08 00 00 00", "mov [rip + 8], eax", 32, .None},
 		{"81 05 F8 FF FF FF 01 00 00 00", "add [rip - 8], 1", 32, .None},
 		{"41 FF 15 00 00 00 00", "call [rip]", 64, .None},
+		// A rel32 after the opcode; REX.W wins over 66 for near jumps and
+		// calls, and UD2 is UD2 whatever its prefixes.
+		{"48 E8 08 00 00 00", "call next+8", 64, .None},
+		{"66 48 E8 08 00 00 00", "call next+8", 64, .None},
+		{"66 48 0F 80 F0 FF FF FF", "jo next-16", 64, .None},
+		{"41 0F 82 00 01 00 00", "jb next+256", 64, .None},
+		{"66 0F 0B", "ud2", 16, .None},
+		{"48 0F 0B", "ud2", 64, .None},
 		// Bytes that end too soon.
+		{"0F", "", 0, .Truncated},
+		{"E8 00 00", "", 0, .Truncated},
+		{"0F 82 00 00 00", "", 0, .Truncated},
 		{"", "", 0, .Truncated},
 		{"66", "", 0, .Truncated},
 		{"48", "", 0, .Truncated},
@@ -854,6 +922,11 @@ test_x64_decode_edges :: proc(t: ^T) {
 		{"89 00", "", 0, .Not_Decoded},
 		{"66 FF D0", "", 0, .Not_Decoded},
 		{"66 C3", "", 0, .Not_Decoded},
+		{"66 E8 00 00 00 00", "", 0, .Not_Decoded},
+		{"66 0F 80 00 00 00 00", "", 0, .Not_Decoded},
+		{"66 0F 82 00 00 00 00", "", 0, .Not_Decoded},
+		{"0F 84 00 00 00 00", "", 0, .Not_Decoded}, // je: a row not read yet
+		{"0F 05", "", 0, .Not_Decoded}, // syscall
 	}
 	for edge in edges {
 		bytes: []byte

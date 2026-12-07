@@ -1,0 +1,110 @@
+module traps
+
+add_i8 :: fn(a: i8, b: i8) -> (r: i8) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_i8 :: fn(a: i8, b: i8) -> (r: i8) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_u8 :: fn(a: u8, b: u8) -> (r: u8) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_u8 :: fn(a: u8, b: u8) -> (r: u8) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_i16 :: fn(a: i16, b: i16) -> (r: i16) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_i16 :: fn(a: i16, b: i16) -> (r: i16) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_u16 :: fn(a: u16, b: u16) -> (r: u16) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_u16 :: fn(a: u16, b: u16) -> (r: u16) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_i32 :: fn(a: i32, b: i32) -> (r: i32) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_i32 :: fn(a: i32, b: i32) -> (r: i32) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_u32 :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_u32 :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_i64 :: fn(a: i64, b: i64) -> (r: i64) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_i64 :: fn(a: i64, b: i64) -> (r: i64) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+add_u64 :: fn(a: u64, b: u64) -> (r: u64) {
+	mov r, a
+	add.trap r, b
+	ret
+}
+
+sub_u64 :: fn(a: u64, b: u64) -> (r: u64) {
+	mov r, a
+	sub.trap r, b
+	ret
+}
+
+twice :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, a
+	add.trap r, b
+	sub.trap r, 1
+	ret
+}
+
+far :: fn(a: i64) -> (r: i64) {
+	mov r, a
+	add.trap r, 0x100000000
+	ret
+}

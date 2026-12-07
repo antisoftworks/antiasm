@@ -1,0 +1,52 @@
+fn sum
+  0000  53                          push rbx
+  0001  56                          push rsi
+  0002  57                          push rdi
+  0003  41 54                       push r12
+  0005  48 83 EC 28                 sub rsp, 40
+  0009  48 89 CB                    mov rbx, rcx
+  000C  89 D6                       mov esi, edx
+  000E  48 89 D9                    mov rcx, rbx
+  0011  89 F2                       mov edx, esi
+  0013  41 B0 07                    mov r8b, 7
+  0016  49 C7 C1 00 00 00 00        mov r9, 0
+  001D  E8 00 00 00 00              call next+0  (0022)
+  0022  49 89 C4                    mov r12, rax
+  0025  4C 89 E7                    mov rdi, r12
+  0028  48 C7 C1 FF FF FF FF        mov rcx, -1
+  002F  BA FF FF FF FF              mov edx, -1
+  0034  41 B0 FF                    mov r8b, -1
+  0037  49 C7 C1 00 00 00 00        mov r9, 0
+  003E  E8 00 00 00 00              call next+0  (0043)
+  0043  49 89 C4                    mov r12, rax
+  0046  4C 01 E7                    add rdi, r12
+  0049  48 89 F8                    mov rax, rdi
+  004C  48 83 C4 28                 add rsp, 40
+  0050  41 5C                       pop r12
+  0052  5F                          pop rdi
+  0053  5E                          pop rsi
+  0054  5B                          pop rbx
+  0055  C3                          ret
+fn again
+  0056  53                          push rbx
+  0057  56                          push rsi
+  0058  57                          push rdi
+  0059  48 83 EC 20                 sub rsp, 32
+  005D  66 89 CB                    mov bx, cx
+  0060  66 89 D9                    mov cx, bx
+  0063  E8 EE FF FF FF              call next-18  (0056)
+  0068  66 89 C7                    mov di, ax
+  006B  66 89 FE                    mov si, di
+  006E  66 89 F0                    mov ax, si
+  0071  48 83 C4 20                 add rsp, 32
+  0075  5F                          pop rdi
+  0076  5E                          pop rsi
+  0077  5B                          pop rbx
+  0078  C3                          ret
+fn bare
+  0079  48 83 EC 28                 sub rsp, 40
+  007D  E8 F7 FF FF FF              call next-9  (0079)
+  0082  48 83 C4 28                 add rsp, 40
+  0086  C3                          ret
+fixup 001E outside
+fixup 003F outside

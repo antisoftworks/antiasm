@@ -1,0 +1,10 @@
+# JB, Jump if Condition Is Met (Jcc): Intel SDM vol. 2, Jcc, "Jump near if
+# below (CF=1)". 0F 82 cd: the two-byte map, then a rel32 counted from the end
+# of the jump (`next`), sign-extended to 64 bits.
+
+## JB rel32
+0F 82 00 00 00 00   # jb next
+0F 82 08 00 00 00   # jb next+8
+0F 82 FA FF FF FF   # jb next-6
+0F 82 FF FF FF 7F   # jb next+0x7FFFFFFF
+0F 82 00 00 00 80   # jb next-0x80000000
