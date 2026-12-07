@@ -22,6 +22,16 @@ FIX_BYTES :: 512
 // The most notes shown before the rest are counted.
 NOTES_SHOWN :: 2
 
+// The header and the marked source line of a diagnostic whose code is not one
+// of this catalogue (the emit stage), its span on one line.
+render_header :: proc(out: io.Writer, file, source, code, message: string, span: Span) {
+	lines := index_lines(source)
+	defer delete(lines.starts)
+	line, col := position(lines, span.start)
+	fmt.wprintf(out, "%s:%d:%d: error %s: %s\n", file, line, col, code, message)
+	echo(out, len(fmt.tprint(line)), line, line_text(lines, line), col - 1, col - 1 + span.end - span.start, '^')
+}
+
 // Every diagnostic of a file in the text form, written to out as it is made.
 // file is shown as the command line named it, with / on every system. A
 // diagnostic's scratch memory goes once it is written, so a run of millions
@@ -83,7 +93,7 @@ over_budget :: proc(fix: Fix) -> bool {
 	return len(fix.edits) > FIX_EDITS || edit_bytes(fix) > FIX_BYTES
 }
 
-@(private = "file")
+@(private)
 edit_bytes :: proc(fix: Fix) -> int {
 	total := 0
 	for e in fix.edits { total += len(e.text) }
@@ -218,13 +228,13 @@ echo :: proc(out: io.Writer, gutter, number: int, text: string, from, to: int, m
 // The source and where each of its lines starts, found once, so that the
 // work of a position is a binary search, not a walk from the first byte:
 // a file with millions of diagnostics renders in time that grows with them.
-@(private = "file")
+@(private)
 Lines :: struct {
 	source: string,
 	starts: []int,
 }
 
-@(private = "file")
+@(private)
 index_lines :: proc(source: string) -> Lines {
 	starts := make([dynamic]int, 0, 64)
 	append(&starts, 0)
@@ -235,7 +245,7 @@ index_lines :: proc(source: string) -> Lines {
 }
 
 // The line and column, both from 1, of the byte at offset.
-@(private = "file")
+@(private)
 position :: proc(lines: Lines, offset: int) -> (line, col: int) {
 	// The last line that starts at or before offset.
 	i, found := slice.binary_search(lines.starts, offset)

@@ -10,7 +10,9 @@ import win "core:sys/windows"
 Result :: struct {
 	code:      int,
 	output:    string, // stdout and stderr, in the order written
+	omitted:   int, // bytes of it past the limit asked for, not read
 	timed_out: bool,
+	started:   bool, // it ran, whether or not what it wrote can be read
 }
 
 // A program started suspended, not yet running. close ends it if it still runs.
@@ -24,6 +26,9 @@ Child :: struct {
 
 @(private)
 JOB_LIMIT_KILL_ON_CLOSE :: 0x00002000
+// SetErrorMode's flags (winbase.h): no box for a critical error or a crash.
+SEM_FAILCRITICALERRORS :: 0x0001
+SEM_NOGPFAULTERRORBOX :: 0x0002
 @(private)
 JOB_EXTENDED_LIMIT_INFORMATION :: 9
 // How long a stopped program has to go.
@@ -79,6 +84,8 @@ foreign import kernel32 "system:Kernel32.lib"
 foreign kernel32 {
 	CreateJobObjectW        :: proc(attributes: rawptr, name: cstring16) -> win.HANDLE ---
 	SetInformationJobObject :: proc(job: win.HANDLE, class: i32, info: rawptr, length: u32) -> win.BOOL ---
+	SetErrorMode            :: proc(mode: u32) -> u32 ---
+	GetErrorMode            :: proc() -> u32 ---
 }
 
 // The command line as the C runtime splits it again.
@@ -149,6 +156,10 @@ start :: proc(command: []string, debug: bool, directory := "", faults := Faults{
 	info: win.PROCESS_INFORMATION
 	line := win.utf8_to_wstring(command_line(command, context.temp_allocator), context.temp_allocator)
 	folder: win.wstring = nil if directory == "" else win.utf8_to_wstring(directory, context.temp_allocator)
+	// A program that crashes ends with its code and no error box: it takes the
+	// error mode its starter has when it is made, and aasm keeps its own.
+	mode := GetErrorMode()
+	SetErrorMode(mode | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)
 	started :=
 		child.job != nil &&
 		SetInformationJobObject(child.job, JOB_EXTENDED_LIMIT_INFORMATION, &limits, limits_size) &&
@@ -156,6 +167,7 @@ start :: proc(command: []string, debug: bool, directory := "", faults := Faults{
 		win.UpdateProcThreadAttribute(&attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &child.job, handle_size, nil, nil) &&
 		win.CreateProcessW(nil, line, nil, nil, true, flags, nil, folder, &startup.StartupInfo, &info)
 	// Once the program is made, its list is no longer needed.
+	SetErrorMode(mode)
 	if listed { win.DeleteProcThreadAttributeList(&attributes) }
 	if !started {
 		close(&child)
@@ -166,11 +178,13 @@ start :: proc(command: []string, debug: bool, directory := "", faults := Faults{
 }
 
 // What the program wrote, read after it has ended, from the start of its
-// capture.
-output :: proc(child: Child, allocator := context.allocator) -> (text: string, err: os.Error) {
-	_ = os.seek(child.capture, 0, .Start) or_return
-	data := os.read_entire_file(child.capture, allocator) or_return
-	return string(data), nil
+// capture: all of it, or its first limit bytes with the count of the rest.
+output :: proc(child: Child, allocator := context.allocator, limit := -1) -> (text: string, omitted: int, err: os.Error) {
+	size := os.file_size(child.capture) or_return
+	kept := int(size) if limit < 0 else min(int(size), limit)
+	data := make([]byte, kept, allocator) or_return
+	read, read_err := os.read_at(child.capture, data, 0)
+	return string(data[:read]), int(size) - read, read_err
 }
 
 // Ends the program if it still runs, with everything it started, and removes
@@ -189,8 +203,10 @@ close :: proc(child: ^Child) {
 
 // Runs command to its end or until timeout_ms, when it is stopped. ok is
 // false when it could not be started or what it wrote cannot be read.
-run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "") -> (result: Result, ok: bool) {
+// At most limit bytes of what it wrote are kept, all of them when limit < 0.
+run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "", limit := -1) -> (result: Result, ok: bool) {
 	child := start(command, false, directory) or_return
+	result.started = true
 	defer close(&child)
 	win.ResumeThread(child.thread)
 
@@ -203,6 +219,6 @@ run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, 
 	win.GetExitCodeProcess(child.process, &code)
 	result.code = int(i32(code))
 	read_err: os.Error
-	result.output, read_err = output(child, allocator)
+	result.output, result.omitted, read_err = output(child, allocator, limit)
 	return result, read_err == nil
 }

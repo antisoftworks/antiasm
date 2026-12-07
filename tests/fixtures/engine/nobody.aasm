@@ -1,0 +1,12 @@
+module nobody
+
+outer :: fn() ---
+
+main :: fn() -> (code: u32)
+	#entry
+	---
+
+caller :: fn() {
+	call outer()
+	ret
+}

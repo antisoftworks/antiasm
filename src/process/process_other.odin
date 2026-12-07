@@ -7,8 +7,10 @@ Result :: struct {
 	code:      int,
 	output:    string,
 	timed_out: bool,
+	started:   bool,
+	omitted:   int,
 }
 
-run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "") -> (result: Result, ok: bool) {
+run :: proc(command: []string, timeout_ms: u32, allocator := context.allocator, directory := "", limit := -1) -> (result: Result, ok: bool) {
 	return
 }

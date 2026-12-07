@@ -202,6 +202,7 @@ Module :: struct {
 	name:      string,
 	constants: []Constant,
 	functions: []Function,
+	span:      Span, // the name on the module line
 }
 
 param_regs :: proc(f: Function) -> []Register {

@@ -1,0 +1,24 @@
+module shapes
+
+SMALL :: u8 7
+
+sink :: fn "win64" (p: ptr)
+	#reads any
+	#writes p
+	---
+
+hidden :: fn(q: ptr) [t: ptr] {
+	mov t, nil
+	call sink(t)
+	call sink(t)
+	ret
+}
+
+named :: fn()
+	#export "named_x"
+	#reads none
+	#writes none
+	#fp reassociate
+	{
+	ret
+}
