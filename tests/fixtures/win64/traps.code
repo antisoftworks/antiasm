@@ -1,0 +1,131 @@
+fn add_i8
+  0000  88 C8                       mov al, cl
+  0002  00 D0                       add al, dl
+  0004  0F 80 01 00 00 00           jo next+1  (000B)
+  000A  C3                          ret
+  000B  0F 0B                       ud2
+fn sub_i8
+  000D  88 C8                       mov al, cl
+  000F  28 D0                       sub al, dl
+  0011  0F 80 01 00 00 00           jo next+1  (0018)
+  0017  C3                          ret
+  0018  0F 0B                       ud2
+fn add_u8
+  001A  88 C8                       mov al, cl
+  001C  00 D0                       add al, dl
+  001E  0F 82 01 00 00 00           jb next+1  (0025)
+  0024  C3                          ret
+  0025  0F 0B                       ud2
+fn sub_u8
+  0027  88 C8                       mov al, cl
+  0029  28 D0                       sub al, dl
+  002B  0F 82 01 00 00 00           jb next+1  (0032)
+  0031  C3                          ret
+  0032  0F 0B                       ud2
+fn add_i16
+  0034  66 89 C8                    mov ax, cx
+  0037  66 01 D0                    add ax, dx
+  003A  0F 80 01 00 00 00           jo next+1  (0041)
+  0040  C3                          ret
+  0041  0F 0B                       ud2
+fn sub_i16
+  0043  66 89 C8                    mov ax, cx
+  0046  66 29 D0                    sub ax, dx
+  0049  0F 80 01 00 00 00           jo next+1  (0050)
+  004F  C3                          ret
+  0050  0F 0B                       ud2
+fn add_u16
+  0052  66 89 C8                    mov ax, cx
+  0055  66 01 D0                    add ax, dx
+  0058  0F 82 01 00 00 00           jb next+1  (005F)
+  005E  C3                          ret
+  005F  0F 0B                       ud2
+fn sub_u16
+  0061  66 89 C8                    mov ax, cx
+  0064  66 29 D0                    sub ax, dx
+  0067  0F 82 01 00 00 00           jb next+1  (006E)
+  006D  C3                          ret
+  006E  0F 0B                       ud2
+fn add_i32
+  0070  89 C8                       mov eax, ecx
+  0072  01 D0                       add eax, edx
+  0074  0F 80 01 00 00 00           jo next+1  (007B)
+  007A  C3                          ret
+  007B  0F 0B                       ud2
+fn sub_i32
+  007D  89 C8                       mov eax, ecx
+  007F  29 D0                       sub eax, edx
+  0081  0F 80 01 00 00 00           jo next+1  (0088)
+  0087  C3                          ret
+  0088  0F 0B                       ud2
+fn add_u32
+  008A  89 C8                       mov eax, ecx
+  008C  01 D0                       add eax, edx
+  008E  0F 82 01 00 00 00           jb next+1  (0095)
+  0094  C3                          ret
+  0095  0F 0B                       ud2
+fn sub_u32
+  0097  89 C8                       mov eax, ecx
+  0099  29 D0                       sub eax, edx
+  009B  0F 82 01 00 00 00           jb next+1  (00A2)
+  00A1  C3                          ret
+  00A2  0F 0B                       ud2
+fn add_i64
+  00A4  48 89 C8                    mov rax, rcx
+  00A7  48 01 D0                    add rax, rdx
+  00AA  0F 80 01 00 00 00           jo next+1  (00B1)
+  00B0  C3                          ret
+  00B1  0F 0B                       ud2
+fn sub_i64
+  00B3  48 89 C8                    mov rax, rcx
+  00B6  48 29 D0                    sub rax, rdx
+  00B9  0F 80 01 00 00 00           jo next+1  (00C0)
+  00BF  C3                          ret
+  00C0  0F 0B                       ud2
+fn add_u64
+  00C2  48 89 C8                    mov rax, rcx
+  00C5  48 01 D0                    add rax, rdx
+  00C8  0F 82 01 00 00 00           jb next+1  (00CF)
+  00CE  C3                          ret
+  00CF  0F 0B                       ud2
+fn sub_u64
+  00D1  48 89 C8                    mov rax, rcx
+  00D4  48 29 D0                    sub rax, rdx
+  00D7  0F 82 01 00 00 00           jb next+1  (00DE)
+  00DD  C3                          ret
+  00DE  0F 0B                       ud2
+fn twice
+  00E0  89 C8                       mov eax, ecx
+  00E2  01 D0                       add eax, edx
+  00E4  0F 82 0A 00 00 00           jb next+10  (00F4)
+  00EA  83 E8 01                    sub eax, 1
+  00ED  0F 82 03 00 00 00           jb next+3  (00F6)
+  00F3  C3                          ret
+  00F4  0F 0B                       ud2
+  00F6  0F 0B                       ud2
+fn far
+  00F8  48 89 C8                    mov rax, rcx
+  00FB  49 BB 00 00 00 00 01 00 00 00  mov r11, 4294967296
+  0105  4C 01 D8                    add rax, r11
+  0108  0F 80 01 00 00 00           jo next+1  (010F)
+  010E  C3                          ret
+  010F  0F 0B                       ud2
+trap 000B add_i8: add.trap r, b
+trap 0018 sub_i8: sub.trap r, b
+trap 0025 add_u8: add.trap r, b
+trap 0032 sub_u8: sub.trap r, b
+trap 0041 add_i16: add.trap r, b
+trap 0050 sub_i16: sub.trap r, b
+trap 005F add_u16: add.trap r, b
+trap 006E sub_u16: sub.trap r, b
+trap 007B add_i32: add.trap r, b
+trap 0088 sub_i32: sub.trap r, b
+trap 0095 add_u32: add.trap r, b
+trap 00A2 sub_u32: sub.trap r, b
+trap 00B1 add_i64: add.trap r, b
+trap 00C0 sub_i64: sub.trap r, b
+trap 00CF add_u64: add.trap r, b
+trap 00DE sub_u64: sub.trap r, b
+trap 00F4 twice: add.trap r, b
+trap 00F6 twice: sub.trap r, 1
+trap 010F far: add.trap r, 0x100000000

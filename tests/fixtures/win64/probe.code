@@ -1,0 +1,39 @@
+fn even
+  0000  53                          push rbx
+  0001  56                          push rsi
+  0002  48 83 EC 28                 sub rsp, 40
+  0006  48 89 CB                    mov rbx, rcx
+  0009  48 89 D9                    mov rcx, rbx
+  000C  BA FE FF FF FF              mov edx, -2
+  0011  41 B0 C8                    mov r8b, -56
+  0014  66 41 B9 FF FF              mov r9w, -1
+  0019  E8 00 00 00 00              call next+0  (001E)
+  001E  48 89 C6                    mov rsi, rax
+  0021  48 01 DE                    add rsi, rbx
+  0024  48 89 F0                    mov rax, rsi
+  0027  48 83 C4 28                 add rsp, 40
+  002B  5E                          pop rsi
+  002C  5B                          pop rbx
+  002D  C3                          ret
+fn odd
+  002E  53                          push rbx
+  002F  56                          push rsi
+  0030  57                          push rdi
+  0031  48 83 EC 20                 sub rsp, 32
+  0035  48 89 CB                    mov rbx, rcx
+  0038  48 89 DF                    mov rdi, rbx
+  003B  48 89 F9                    mov rcx, rdi
+  003E  BA FE FF FF FF              mov edx, -2
+  0043  41 B0 C8                    mov r8b, -56
+  0046  66 41 B9 FF FF              mov r9w, -1
+  004B  E8 00 00 00 00              call next+0  (0050)
+  0050  48 89 C6                    mov rsi, rax
+  0053  48 01 FE                    add rsi, rdi
+  0056  48 89 F0                    mov rax, rsi
+  0059  48 83 C4 20                 add rsp, 32
+  005D  5F                          pop rdi
+  005E  5E                          pop rsi
+  005F  5B                          pop rbx
+  0060  C3                          ret
+fixup 001A probe
+fixup 004C probe

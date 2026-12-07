@@ -1,0 +1,108 @@
+fn bytes
+  0000  45 88 C2                    mov r10b, r8b
+  0003  41 80 C2 C8                 add r10b, -56
+  0007  88 C8                       mov al, cl
+  0009  00 D0                       add al, dl
+  000B  44 28 D0                    sub al, r10b
+  000E  44 00 C8                    add al, r9b
+  0011  C3                          ret
+fn words
+  0012  53                          push rbx
+  0013  66 41 89 CA                 mov r10w, cx
+  0017  66 41 29 D2                 sub r10w, dx
+  001B  66 44 89 C3                 mov bx, r8w
+  001F  66 83 C3 F0                 add bx, -16
+  0023  66 44 89 D0                 mov ax, r10w
+  0027  66 01 D8                    add ax, bx
+  002A  66 44 29 C8                 sub ax, r9w
+  002E  5B                          pop rbx
+  002F  C3                          ret
+fn signed
+  0030  89 C8                       mov eax, ecx
+  0032  29 D0                       sub eax, edx
+  0034  44 01 C0                    add eax, r8d
+  0037  44 29 C8                    sub eax, r9d
+  003A  83 C0 FB                    add eax, -5
+  003D  C3                          ret
+fn big
+  003E  53                          push rbx
+  003F  56                          push rsi
+  0040  57                          push rdi
+  0041  41 54                       push r12
+  0043  41 55                       push r13
+  0045  49 89 CA                    mov r10, rcx
+  0048  48 89 D3                    mov rbx, rdx
+  004B  4C 89 C6                    mov rsi, r8
+  004E  4C 89 CF                    mov rdi, r9
+  0051  49 BC EF CD AB 89 67 45 23 01  mov r12, 81985529216486895
+  005B  49 C7 C5 00 00 00 80        mov r13, -2147483648
+  0062  4C 89 D0                    mov rax, r10
+  0065  48 01 D8                    add rax, rbx
+  0068  48 29 F0                    sub rax, rsi
+  006B  48 01 F8                    add rax, rdi
+  006E  4C 29 E0                    sub rax, r12
+  0071  4C 01 E8                    add rax, r13
+  0074  49 BB EF CD AB 89 67 45 23 01  mov r11, 81985529216486895
+  007E  4C 29 D8                    sub rax, r11
+  0081  41 5D                       pop r13
+  0083  41 5C                       pop r12
+  0085  5F                          pop rdi
+  0086  5E                          pop rsi
+  0087  5B                          pop rbx
+  0088  C3                          ret
+fn pointer
+  0089  48 89 D0                    mov rax, rdx
+  008C  C3                          ret
+fn outer
+  008D  53                          push rbx
+  008E  56                          push rsi
+  008F  57                          push rdi
+  0090  41 54                       push r12
+  0092  48 83 EC 28                 sub rsp, 40
+  0096  48 89 CB                    mov rbx, rcx
+  0099  48 89 D6                    mov rsi, rdx
+  009C  48 89 D9                    mov rcx, rbx
+  009F  48 89 F2                    mov rdx, rsi
+  00A2  49 C7 C0 05 00 00 00        mov r8, 5
+  00A9  49 C7 C1 FF FF FF FF        mov r9, -1
+  00B0  E8 89 FF FF FF              call next-119  (003E)
+  00B5  49 89 C4                    mov r12, rax
+  00B8  4C 89 E7                    mov rdi, r12
+  00BB  4C 89 E1                    mov rcx, r12
+  00BE  48 89 DA                    mov rdx, rbx
+  00C1  49 89 F0                    mov r8, rsi
+  00C4  49 C7 C1 01 00 00 00        mov r9, 1
+  00CB  E8 6E FF FF FF              call next-146  (003E)
+  00D0  49 89 C4                    mov r12, rax
+  00D3  4C 01 E7                    add rdi, r12
+  00D6  48 29 DF                    sub rdi, rbx
+  00D9  48 01 F7                    add rdi, rsi
+  00DC  48 89 F8                    mov rax, rdi
+  00DF  48 83 C4 28                 add rsp, 40
+  00E3  41 5C                       pop r12
+  00E5  5F                          pop rdi
+  00E6  5E                          pop rsi
+  00E7  5B                          pop rbx
+  00E8  C3                          ret
+fn top
+  00E9  53                          push rbx
+  00EA  56                          push rsi
+  00EB  57                          push rdi
+  00EC  48 83 EC 20                 sub rsp, 32
+  00F0  48 89 CB                    mov rbx, rcx
+  00F3  48 89 D9                    mov rcx, rbx
+  00F6  48 C7 C2 03 00 00 00        mov rdx, 3
+  00FD  E8 8B FF FF FF              call next-117  (008D)
+  0102  48 89 C6                    mov rsi, rax
+  0105  B1 07                       mov cl, 7
+  0107  B2 01                       mov dl, 1
+  0109  41 B0 02                    mov r8b, 2
+  010C  41 B1 03                    mov r9b, 3
+  010F  E8 EC FE FF FF              call next-276  (0000)
+  0114  40 88 C7                    mov dil, al
+  0117  48 89 F0                    mov rax, rsi
+  011A  48 83 C4 20                 add rsp, 32
+  011E  5F                          pop rdi
+  011F  5E                          pop rsi
+  0120  5B                          pop rbx
+  0121  C3                          ret

@@ -1,0 +1,111 @@
+fn add_i8 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov al, cl
+  add al, dl
+  trap.of
+  ret
+fn sub_i8 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov al, cl
+  sub al, dl
+  trap.of
+  ret
+fn add_u8 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov al, cl
+  add al, dl
+  trap.cf
+  ret
+fn sub_u8 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov al, cl
+  sub al, dl
+  trap.cf
+  ret
+fn add_i16 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov ax, cx
+  add ax, dx
+  trap.of
+  ret
+fn sub_i16 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov ax, cx
+  sub ax, dx
+  trap.of
+  ret
+fn add_u16 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov ax, cx
+  add ax, dx
+  trap.cf
+  ret
+fn sub_u16 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov ax, cx
+  sub ax, dx
+  trap.cf
+  ret
+fn add_i32 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov eax, ecx
+  add eax, edx
+  trap.of
+  ret
+fn sub_i32 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov eax, ecx
+  sub eax, edx
+  trap.of
+  ret
+fn add_u32 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov eax, ecx
+  add eax, edx
+  trap.cf
+  ret
+fn sub_u32 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov eax, ecx
+  sub eax, edx
+  trap.cf
+  ret
+fn add_i64 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov rax, rcx
+  add rax, rdx
+  trap.of
+  ret
+fn sub_i64 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov rax, rcx
+  sub rax, rdx
+  trap.of
+  ret
+fn add_u64 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov rax, rcx
+  add rax, rdx
+  trap.cf
+  ret
+fn sub_u64 frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov rax, rcx
+  sub rax, rdx
+  trap.cf
+  ret
+fn twice frame=0 saved=
+  a=rcx b=rdx r=rax
+  mov eax, ecx
+  add eax, edx
+  trap.cf
+  sub eax, 1
+  trap.cf
+  ret
+fn far frame=0 saved=
+  a=rcx r=rax
+  mov rax, rcx
+  mov r11, 4294967296
+  add rax, r11
+  trap.of
+  ret

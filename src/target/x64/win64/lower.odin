@@ -12,7 +12,8 @@
 //
 // A call names its callee by index, and a .trap operation's check is one
 // instruction that names the flag it reads: placing the code and choosing
-// how a trap shows natively (ERR-4) are the assembly's, not the lowering's.
+// how a trap shows natively (ERR-4) are the assembly's (assemble.odin), not
+// the lowering's.
 package win64
 
 import "base:intrinsics"
@@ -61,14 +62,22 @@ Call :: struct {
 	callee: int,
 }
 
-// A .trap operation's check: the operation before it overflowed when this
-// flag is set (OF for a signed type, CF for an unsigned one or a ptr), and
-// then the program traps with kind overflow (semantics.md INT-2).
-Trap :: struct {
-	flag: x64.Status_Flag,
+// The status flag a .trap check reads: OF for a signed type, CF for an
+// unsigned one or a ptr.
+Trap_Flag :: enum u8 {
+	OF,
+	CF,
 }
 
-Op :: union {
+// A .trap operation's check: the operation before it overflowed when this
+// flag is set, and then the program traps with kind overflow (semantics.md
+// INT-2). The assembly makes it a jump to a UD2 of its own (assemble.odin).
+Trap :: struct {
+	flag: Trap_Flag,
+}
+
+// Every instruction is one of the three, never none.
+Op :: union #no_nil {
 	Native,
 	Call,
 	Trap,
@@ -243,7 +252,7 @@ instruction :: proc(l: ^Lowering, ins: ir.Instruction) {
 			source = SCRATCH
 		}
 		native(l, mnemonic, at_width(l.homes[d], bits), source)
-		if ins.policy == .Trap { emit(l, Trap{x64.Status_Flag.OF if ir.is_signed(type) else .CF}) }
+		if ins.policy == .Trap { emit(l, Trap{Trap_Flag.OF if ir.is_signed(type) else .CF}) }
 	case .Call:
 		callee := l.module.functions[ins.callee]
 		for arg, i in ins.sources {

@@ -1,0 +1,10 @@
+# JO, Jump if Condition Is Met (Jcc): Intel SDM vol. 2, Jcc, "Jump near if
+# overflow (OF=1)". 0F 80 cd: the two-byte map, then a rel32 counted from the
+# end of the jump (`next`), sign-extended to 64 bits.
+
+## JO rel32
+0F 80 00 00 00 00   # jo next
+0F 80 08 00 00 00   # jo next+8
+0F 80 FA FF FF FF   # jo next-6
+0F 80 FF FF FF 7F   # jo next+0x7FFFFFFF
+0F 80 00 00 00 80   # jo next-0x80000000

@@ -1,13 +1,15 @@
 // An x64 decoder written from the Intel 64 and IA-32 Architectures Software
 // Developer's Manual, volume 2, revision 325383-093 (chapter 2 for prefixes,
 // REX, ModRM, displacements and immediates; the opcode tables of MOV, ADD,
-// SUB, PUSH, POP, CALL and RET), not from the encoder's table, so that it can
-// check the encoder: what encode gives must decode to the same instruction.
+// SUB, PUSH, POP, CALL, RET, Jcc and UD2), not from the encoder's table, so
+// that it can check the encoder: what encode gives must decode to the same
+// instruction.
 //
 // It reads the rows of those instructions whose operands are registers,
-// immediates or [rip + disp32]. Other addressing (a base, an index, a disp8)
-// comes with the loads and stores of M3; until then such bytes, like any
-// opcode outside these rows, are Not_Decoded.
+// immediates, [rip + disp32] or a rel32 (of Jcc, only JO and JB). Other
+// addressing (a base, an index, a disp8) comes with the loads and stores of
+// M3; until then such bytes, like any opcode outside these rows, are
+// Not_Decoded.
 package decode
 
 import x64 ".."
@@ -66,6 +68,7 @@ BYTE_WITHOUT_REX := [8]x64.Register{.AL, .CL, .DL, .BL, .AH, .CH, .DH, .BH}
 @(private = "file")
 Operand_Encoding :: enum u8 {
 	ZO, // none
+	D, // a code offset, cd: a rel32 from the end of the instruction
 	I, // the accumulator, implied, and an immediate
 	O, // a register in the opcode's low three bits
 	OI, // as O, and an immediate
@@ -81,6 +84,7 @@ Operand_Encoding :: enum u8 {
 @(private = "file", rodata)
 IMMEDIATE := [Operand_Encoding]bool {
 	.ZO = false,
+	.D  = false,
 	.I  = true,
 	.O  = false,
 	.OI = true,
@@ -161,12 +165,36 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 		out.mnemonic = .CALL if opcode == 0xFF else .RET
 		encoding = .M if opcode == 0xFF else .ZO
 		size = 64
+	case 0xE8:
+		// CALL rel32: the same 66 rule as for the other near CALL.
+		if sixteen && !rex_w { return {}, .Not_Decoded }
+		out.mnemonic, encoding, size = .CALL, .D, 64
+	case 0x0F:
+		// The two-byte map (table A-3).
+		second := next(&r) or_return
+		switch second {
+		case 0x0B:
+			// UD2 raises #UD whatever its prefixes say.
+			out.mnemonic, encoding = .UD2, .ZO
+		case 0x80, 0x82:
+			// JO and JB rel32 (Jcc, 0F 80 and 0F 82 cd): near jumps take 64
+			// bits, and with 66 the processors differ as for CALL.
+			if sixteen && !rex_w { return {}, .Not_Decoded }
+			out.mnemonic = .JO if second == 0x80 else .JB
+			encoding, size = .D, 64
+		case:
+			return {}, .Not_Decoded
+		}
 	case:
 		return {}, .Not_Decoded
 	}
 
 	switch encoding {
 	case .ZO:
+	case .D:
+		disp := little_endian(&r, 4) or_return
+		out.operands[0] = x64.Relative{i32(disp)}
+		out.count = 1
 	case .I:
 		out.operands[0] = register(0, size, false)
 		out.count = 1

@@ -1,0 +1,5 @@
+# UD2, Undefined Instruction: Intel SDM vol. 2, UD2. Raises the invalid-opcode
+# exception, #UD, always; Windows reports it as STATUS_ILLEGAL_INSTRUCTION.
+
+## UD2
+0F 0B         # ud2
