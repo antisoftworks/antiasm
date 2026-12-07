@@ -1,0 +1,14 @@
+module entry
+
+add :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, a
+	add.wrap r, b
+	ret
+}
+
+main :: fn() -> (code: u32)
+	#entry
+	{
+	call code, add(0x12345600, 0x78)
+	ret
+}

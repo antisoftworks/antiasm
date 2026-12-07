@@ -13,6 +13,7 @@ import "core:strings"
 import "../format/pe"
 import "../process"
 import "../target/x64"
+import "../target/x64/win64"
 
 add_pe_tests :: proc(suite: ^Suite) {
 	add(suite, "pe.fixtures", test_pe_fixtures)
@@ -26,7 +27,7 @@ add_pe_tests :: proc(suite: ^Suite) {
 
 // The programs of the fixtures, by the fixture's name.
 @(private = "file")
-PE_FIXTURES := [?]string{"exit-42", "imports", "no-imports", "align-0200", "align-1001"}
+PE_FIXTURES := [?]string{"exit-42", "imports", "no-imports", "align-0200", "align-1001", "unwind"}
 
 @(private = "file")
 KERNEL32_EXIT := [?]pe.Import{{"kernel32.dll", {"ExitProcess"}}}
@@ -64,6 +65,20 @@ pe_program :: proc(t: ^T, name: string) -> (program: pe.Program, ok: bool) {
 		fixups := make([]pe.Fixup, 1, context.temp_allocator)
 		fixups[0] = {offset = 1, target = pe.Code_Offset(0x1000)}
 		return {code = code, imports = KERNEL32_EXIT[:], fixups = fixups}, true
+	case "unwind":
+		// win64's entry stub at the start of .text with its unwind data,
+		// calling a main after it that returns 42 for ExitProcess.
+		stub := win64.entry(context.temp_allocator)
+		main := len(stub.code)
+		code := make([dynamic]byte, context.temp_allocator)
+		append(&code, ..stub.code)
+		append(&code, 0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3) // mov eax, 42; ret
+		fixups := make([]pe.Fixup, 2, context.temp_allocator)
+		fixups[0] = {offset = stub.main_call, target = pe.Code_Offset(main)}
+		fixups[1] = {offset = stub.exit_call, target = pe.Import_Slot{0, 0}}
+		functions := make([]pe.Unwind, 1, context.temp_allocator)
+		functions[0] = {0, main, stub.unwind}
+		return {code = code[:], imports = KERNEL32_EXIT[:], fixups = fixups, functions = functions}, true
 	}
 	fail(t, "no program for the fixture %q", name)
 	return
@@ -150,7 +165,6 @@ test_pe_fixtures :: proc(t: ^T) {
 }
 
 // The first byte where got differs from expected, and how many differ.
-@(private = "file")
 same_bytes :: proc(t: ^T, name: string, got, expected: []byte) {
 	if !expect(t, len(got) == len(expected), "%s: %d bytes, the fixture has %d", name, len(got), len(expected)) { return }
 	first, count := -1, 0
@@ -178,7 +192,7 @@ test_pe_runs :: proc(t: ^T) {
 		name: string,
 		code: int,
 	}
-	runs := [?]Run{{"exit-42", 42}, {"imports", 7}}
+	runs := [?]Run{{"exit-42", 42}, {"imports", 7}, {"unwind", 42}}
 	for run in runs {
 		image := write_fixture_program(t, run.name) or_continue
 		path := path_of(folder, fmt.tprintf("%s.exe", run.name))
@@ -332,6 +346,23 @@ test_pe_rejects :: proc(t: ^T) {
 	append(&cases, Case{with_imports(program, {"kernel32.dll", {"ExitProcess"}}, {"ntdll.dll", {"Rtl\x00GetVersion"}}), {kind = .Name_Invalid, index = 1}, fmt.tprintf(invalid, 1)})
 	append(&cases, Case{with_imports(program, {"kernel32.dll", {"ExitProcess", ""}}), {kind = .Name_Invalid}, fmt.tprintf(invalid, 0)})
 
+	with_functions :: proc(p: pe.Program, functions: ..pe.Unwind) -> pe.Program {
+		p := p
+		p.functions = make([]pe.Unwind, len(functions), context.temp_allocator)
+		copy(p.functions, functions)
+		return p
+	}
+	info := []byte{1, 0, 0, 0}
+	outside := "the PE writer: function %d of the unwind data, %s to %s, is empty or not wholly in the code"
+	append(&cases, Case{with_functions(program, {-1, 4, info}), {kind = .Unwind_Outside}, fmt.tprintf(outside, 0, "-0x1", "0x4")})
+	append(&cases, Case{with_functions(program, {4, 4, info}), {kind = .Unwind_Outside}, fmt.tprintf(outside, 0, "0x4", "0x4")})
+	append(&cases, Case{with_functions(program, {6, 4, info}), {kind = .Unwind_Outside}, fmt.tprintf(outside, 0, "0x6", "0x4")})
+	append(&cases, Case{with_functions(program, {0, 4, info}, {4, code_len + 1, info}), {kind = .Unwind_Outside, index = 1}, fmt.tprintf(outside, 1, "0x4", "0x10")})
+	append(&cases, Case{with_functions(program, {0, 8, info}, {7, 12, info}), {kind = .Unwind_Order, index = 1}, "the PE writer: function 1 of the unwind data starts before the end of function 0"})
+	short := "the PE writer: the UNWIND_INFO of function %d has %d bytes, where 4 or more in fours are needed"
+	append(&cases, Case{with_functions(program, {0, 4, nil}), {kind = .Unwind_Info}, fmt.tprintf(short, 0, 0)})
+	append(&cases, Case{with_functions(program, {0, 4, info}, {4, 8, []byte{1, 0, 0, 0, 0, 0}}), {kind = .Unwind_Info, index = 1}, fmt.tprintf(short, 1, 6)})
+
 	for c, i in cases {
 		image, err := pe.write(c.program, context.temp_allocator)
 		if !expect(t, image == nil && err == c.err, "case %d: %v, expected %v", i, err, c.err) { continue }
@@ -343,6 +374,22 @@ test_pe_rejects :: proc(t: ^T) {
 	edges := with_imports(with_fixups(program, {offset = field, target = pe.Code_Offset(code_len)}), {"kernel32.dll", {"ExitProcess"}}, {"ntdll.dll", {}})
 	_, err := pe.write(edges, context.temp_allocator)
 	expect(t, err.kind == .None, "a fixup to the end of the code, a DLL with no symbols: %v", err)
+
+	// Functions that touch, the last ending with the code, give an image
+	// whose .pdata has an entry for each, in their order.
+	adjacent := with_functions(program, {0, 4, info}, {4, code_len, []byte{1, 2, 0, 0, 3, 4, 5, 6}})
+	image: []byte
+	image, err = pe.write(adjacent, context.temp_allocator)
+	if expect(t, err.kind == .None, "functions that touch: %v", err) {
+		// .rdata at 0x400: the import tables to 0x463, .xdata at 0x464,
+		// 4 then 8 bytes, and .pdata at 0x470.
+		want := []byte{
+			1, 0, 0, 0, 1, 2, 0, 0, 3, 4, 5, 6,
+			0x00, 0x10, 0, 0, 0x04, 0x10, 0, 0, 0x64, 0x20, 0, 0,
+			0x04, 0x10, 0, 0, 0x0F, 0x10, 0, 0, 0x68, 0x20, 0, 0,
+		}
+		same_bytes(t, "functions that touch", image[0x464:][:len(want)], want)
+	}
 
 	expect_diagnostic(t, program, {}, "E0999", "internal error in the PE writer: no error; this is a bug in aasm")
 }
