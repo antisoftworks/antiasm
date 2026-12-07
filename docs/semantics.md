@@ -165,7 +165,7 @@ M3's delta (AA-3.1). What a path is, for the checker, the verifier, the interpre
 - **MEM-9.** v0 has one thread: no atomics, fences or threads. If Odin calls into AntiASM code from two threads at once, those calls must not touch the same bytes where one of them writes, and the contracts show what each touches. Atomics and the memory order come with threads, in a delta of their own before the runtime of M9.
 
 - **MEM-10.** (M3's delta, AA-3.1.) A memory operand stands only in `mov` (as its destination, a store, or its source, a load, never both), as the source of `movzx.T` and `movsx.T`, and as the source of `lea`. Anywhere else it is rejected (E0530). So every line makes at most one access to memory, and an access is always a whole load or a whole store: no operation reads, changes and writes memory in one line.
-- **MEM-11.** The address of `[base + index*scale + disp]` is worked out as INT-6 says, from the registers' values when the line runs. A data name or a slot as the base gives its address; an index is read as its 64 bits, so an `i64` index may be negative. The displacement is a constant from -2^31 to 2^31-1 (E0512).
+- **MEM-11.** The address of `[base + index*scale + disp]` is worked out as INT-6 says, from the registers' values when the line runs. A data name or a slot as the base gives its address; an index is read as its 64 bits, so an `i64` index may be negative. The displacement is a constant from -2^31 to 2^31-1 (E0512). How a target reaches the address does not change it: on Win64 a data base with an index takes a RIP-relative `lea` into a register first (language.md, Memory operands), and that is still one access.
 - **MEM-12.** The width of an access: a load, its destination's type; a store, its source's type, 8 bytes for `nil` (all zero) and for `&name`, or the suffix `T` for an immediate, which must fit T (E0504). The suffix is written exactly when nothing else gives the width (E0507, E0508), and it agrees with a register that does (E0509).
 - **MEM-13.** `lea` reads only registers. It never touches memory and never traps, whatever address it gives, live or not (INT-6). The first access through that address is what MEM-5 and MEM-7 judge.
 - **MEM-14.** `&slot` is the slot's address while its call runs. A callee may read and write through it as its contract allows (EFF-1). After the call that owns the slot returns, any access through that address is `memory` (MEM-7).
@@ -372,7 +372,7 @@ The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`
 | CF-7, CF-8 | `diag-E0305` (a jump into an L0 block), `diag-E0604` (a jump to a register) | AA-3.2 |
 | CF-1 to CF-8 | `native.random.seeds`: the random programs have loops, joins and unreachable lines | AA-3.8 |
 | MEM-10 | `diag-E0530`: an arithmetic source, a compare, a call argument and a copy from memory to memory | AA-3.3 |
-| MEM-11 | `win64.addressing`: each shape of the fixture `addressing` encoded, against its bytes in tests/fixtures/win64 | AA-3.3 |
+| MEM-11 | `win64.addressing`: each shape of the fixture `addressing` encoded, against its bytes in tests/fixtures/win64; a data base with an index as its `lea` and access | AA-3.3 |
 | MEM-11 | `diag-E0512`, `diag-E0513`, `diag-E0514`, `diag-E0515`, `diag-E0516` | AA-3.3 |
 | MEM-12 | `diag-E0507`, `diag-E0508`, `diag-E0509`; `interp.mem.widths` (stores of `nil` and `&name` too) | AA-3.3, AA-3.9 |
 | MEM-13 | `interp.mem.lea-no-access`: `lea` to an address in no live region, then no access | AA-3.9 |
