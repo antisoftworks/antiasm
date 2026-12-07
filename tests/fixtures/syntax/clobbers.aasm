@@ -11,8 +11,9 @@ low_bits :: fn(x: u64, n: u8) -> (r: u64)
 	ret
 }
 
-// Its own contract holds what low_bits names, and r8 and rcx for its own
-// values, so s may stay in a register across the second call.
+// Its own contract holds what low_bits names, rcx and rdx that its calls
+// pass arguments in, and r8 for its own values, so s may stay in a
+// register across the second call.
 twice :: fn(a: u64, b: u64) -> (r: u64)
 	#clobber rax, rcx, rdx, r8, flags
 	[s: u64, t: u64] {

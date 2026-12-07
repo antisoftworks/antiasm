@@ -865,7 +865,7 @@ M3's delta (AA-3.1). `#clobber` on a function says which physical state a call t
 - Without `#clobber`, a function clobbers its convention's volatile set, which is `win64.volatile` for `"c"`, `"win64"` and `"vectorcall"` on Windows (semantics.md CLOB-1). An import always clobbers its convention's whole set.
 - A `#clobber` lists only members of that set, one by one or as `win64.volatile`. A register the convention keeps for the caller (`rbx`, `rsi`, `rdi`, `rbp`, `r12` to `r15`, `xmm6` to `xmm15`) is rejected (E0720), so a function never breaks its convention for a caller outside AntiASM.
 - A narrower `#clobber` is a promise AntiASM callers use: they may keep values in the registers it leaves out across the call, with no save.
-- For a function with a body, the tool counts what the body changes by name: the registers its results come back in, `flags` (every body changes them), what each of its L0 blocks writes, pins or lists in `clobber`, and the clobbers of each function it calls. One of these that is volatile and outside its `#clobber` is rejected (E0712). One that the convention keeps (an L0 block that writes `rbx`) is saved in the prologue and restored before each `ret`, as the convention asks of every function. The registers the tool picks for its own values are its business: it restores before `ret` any it uses outside `#clobber`.
+- For a function with a body, the tool counts what the body changes by name: the registers its results come back in, `flags` (every body changes them), what each of its L0 blocks writes, pins or lists in `clobber`, the argument registers of each call it makes (the convention fixes them), and the clobbers of each function it calls. One of these that is volatile and outside its `#clobber` is rejected (E0712). One that the convention keeps (an L0 block that writes `rbx`) is saved in the prologue and restored before each `ret`, as the convention asks of every function. The registers the tool picks for its own values are its business: it restores before `ret` any it uses outside `#clobber`.
 - A function with `---` is held to nothing here: the tool relies on its `#clobber` as written, and the object that defines it must keep it.
 
 <!-- fixture: clobbers -->
@@ -883,8 +883,9 @@ low_bits :: fn(x: u64, n: u8) -> (r: u64)
 	ret
 }
 
-// Its own contract holds what low_bits names, and r8 and rcx for its own
-// values, so s may stay in a register across the second call.
+// Its own contract holds what low_bits names, rcx and rdx that its calls
+// pass arguments in, and r8 for its own values, so s may stay in a
+// register across the second call.
 twice :: fn(a: u64, b: u64) -> (r: u64)
 	#clobber rax, rcx, rdx, r8, flags
 	[s: u64, t: u64] {
