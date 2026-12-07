@@ -282,7 +282,7 @@ M2 (docs/PLAN.md): `aasm build add.aasm` gives a PE32+ that returns `a+b` as its
 
 ## 2026-12-07: language delta for M3 (AA-3.1.1)
 
-- docs/language.md: new sections Control flow, Memory operands, Calls and Clobbers, and the three codes the delta reserves (E0530, E0719, E0720), with five examples named as fixtures: `branches`, `loops`, `addressing`, `calls`, `clobbers`. "Not in v0" now says indirect calls and computed jumps come after M3 (D24).
+- docs/language.md: new sections Control flow, Memory operands, Calls and Clobbers, and the four codes the delta reserves (E0422, E0530, E0719, E0720); L0 blocks now say that a pinned `out` or `scratch` register is declared by its binding and that each binding has a register of its own, with five examples named as fixtures: `branches`, `loops`, `addressing`, `calls`, `clobbers`. "Not in v0" now says indirect calls and computed jumps come after M3 (D24).
 - docs/semantics.md: CMP-5 to CMP-7, CF-1 to CF-8, MEM-10 to MEM-14, CALL-1 to CALL-9, CLOB-1 to CLOB-5 and ERR-8, each with its tests and story in Rules against tests. One earlier rule changed: ERR-5 now names ERR-8's `budget` end.
 - Fixtures: tests/fixtures/syntax/{branches,loops,addressing,calls,clobbers}.aasm and .tree; `syntax.examples`, `syntax.parse.examples`, `syntax.fmt.examples` and `syntax.damaged` run them. `aasm test syntax`: 15 of 15 pass, `aasm test parse` 5 of 5, `aasm test fmt` 4 of 4, on Windows x64 at -o:minimal. `aasm check` gives E0905 on them until AA-3.2 to AA-3.4 widen the IR.
 - Unchecked: the Win64 volatile set of CLOB-1 is written from Microsoft's x64 ABI documentation and was not read again online in this task; AA-3.4's `native.clobber-kept` checks it natively.

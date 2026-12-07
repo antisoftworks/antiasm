@@ -865,7 +865,7 @@ M3's delta (AA-3.1). `#clobber` on a function says which physical state a call t
 - Without `#clobber`, a function clobbers its convention's volatile set, which is `win64.volatile` for `"c"`, `"win64"` and `"vectorcall"` on Windows (semantics.md CLOB-1). An import always clobbers its convention's whole set.
 - A `#clobber` lists only members of that set, one by one or as `win64.volatile`. A register the convention keeps for the caller (`rbx`, `rsi`, `rdi`, `rbp`, `r12` to `r15`, `xmm6` to `xmm15`) is rejected (E0720), so a function never breaks its convention for a caller outside AntiASM.
 - A narrower `#clobber` is a promise AntiASM callers use: they may keep values in the registers it leaves out across the call, with no save.
-- For a function with a body, the tool counts what the body changes by name: the registers its results come back in, `flags` (every body changes them), what each of its L0 blocks writes or lists in `clobber`, and the clobbers of each function it calls. One of these that is volatile and outside its `#clobber` is rejected (E0712). One that the convention keeps (an L0 block that writes `rbx`) is saved in the prologue and restored before each `ret`, as the convention asks of every function. The registers the tool picks for its own values are its business: it restores before `ret` any it uses outside `#clobber`.
+- For a function with a body, the tool counts what the body changes by name: the registers its results come back in, `flags` (every body changes them), what each of its L0 blocks writes, pins or lists in `clobber`, and the clobbers of each function it calls. One of these that is volatile and outside its `#clobber` is rejected (E0712). One that the convention keeps (an L0 block that writes `rbx`) is saved in the prologue and restored before each `ret`, as the convention asks of every function. The registers the tool picks for its own values are its business: it restores before `ret` any it uses outside `#clobber`.
 - A function with `---` is held to nothing here: the tool relies on its `#clobber` as written, and the object that defines it must keep it.
 
 <!-- fixture: clobbers -->
@@ -917,10 +917,11 @@ fast_hash :: fn(p: ptr, n: u64) -> (h: u64)
 
 ## Codes of M3's delta
 
-The delta needs three codes the catalogue does not have yet. Their numbers are taken here, so the stories that bring them cannot collide. Each story adds its code to docs/diagnostics.md and src/syntax/diagnostic.odin with the cases of tests/fixtures/diagnostics/CODE/, as every code has them.
+The delta needs four codes the catalogue does not have yet. Their numbers are taken here, so the stories that bring them cannot collide. Each story adds its code to docs/diagnostics.md and src/syntax/diagnostic.odin with the cases of tests/fixtures/diagnostics/CODE/, as every code has them.
 
 | Code | Stage | Message | Fix | Story |
 |---|---|---|---|---|
+| E0422 | check | `{reg} is pinned to {name}; clobber does not list it again` | certain: delete it from `clobber` | AA-8.7 |
 | E0530 | check | `{op} takes no memory operand here; load it into a register first` | · | AA-3.3 |
 | E0719 | check | `destination {dest} is given twice in the call to {fn}` | · | AA-3.4 |
 | E0720 | check | `#clobber of {fn} names {reg}, which {conv} keeps for the caller` | maybe: delete it from `#clobber` | AA-3.4 |
@@ -939,7 +940,10 @@ phys_reg  = the x64 register names of Reserved words ;
 ```
 
 - `in` lists the function's virtual registers the block reads, `out` those it writes, and `scratch` locals it uses as temporaries. The tool gives each one a physical register. `name = reg` pins it to one (`n = rcx` for a shift count in `cl`).
-- `clobber` lists every physical register the block writes by name, `flags` if it changes them, and `ymm.hi` or `zmm.hi` if it leaves the upper halves of the vector registers dirty. The tool checks the block's instructions against its own instruction tables, and a write to something not declared is an error (piece 6 of the mockups shows E0412).
+- `clobber` lists every other physical register the block writes, by name or as an instruction's implicit operand, `flags` if it changes them, and `ymm.hi` or `zmm.hi` if it leaves the upper halves of the vector registers dirty. The tool checks the block's instructions against its own instruction tables, and a write to something not declared is an error (piece 6 of the mockups shows E0412).
+- A register pinned by `out` or `scratch` is declared by its binding. The block may write it by name (`mov rax, x`) or through an implicit operand (`mul` writes `rax` and `rdx`) with no entry in `clobber`, and `clobber` does not list it again (E0422). A register pinned by `in` holds that input: writing it by name writes the input, as writing the name would.
+- Each binding has a register of its own for the whole block. The tool never gives an unpinned binding a register that another binding is pinned to or that `clobber` lists, so in `mul_high` (the fixture `clobbers`) `k` never sits in `rax` or `rdx`, and `mov rax, x` cannot overwrite it before `mul k` reads it. Two bindings pinned to one register are rejected (E0407).
+- A pinned register counts as changed by the function, whatever its clause: the tool moves an input into it, or the block writes it (semantics.md CLOB-3).
 - Each clause appears at most once, in the order `in`, `out`, `scratch`, `clobber`. Empty clauses are left out.
 - Inside the block, operands are x64 registers, the block's virtual registers, immediates, memory operands and the block's own labels. Labels are local to the block and must not repeat a label of the function.
 - Mnemonics are the x64 ones in Intel order. A memory operand whose width no register gives takes a suffix, as an L1 store of an immediate does (`mov.u32 [p], 0`): `add.u32 [p], 1`.
