@@ -108,7 +108,7 @@ lower :: proc(file: syntax.File, source: string, allocator := context.allocator)
 	for c in l.constants {
 		if c.state == .Done { append(&constants, Constant{c.name.text, c.type, c.bits, c.name.span}) }
 	}
-	return {l.module_name, constants[:], l.functions[:]}, l.diagnostics[:]
+	return {l.module_name, constants[:], l.functions[:], file.module.span}, l.diagnostics[:]
 }
 
 // Every top-level name, and the signature and contract of every function, so

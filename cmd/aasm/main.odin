@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 
 import "../../src/cover"
+import "../../src/engine"
 import "../../src/ir"
 import "../../src/syntax"
 import "../../src/testing"
@@ -40,11 +41,23 @@ usage:
                               its diagnostics, if any, on standard error
   aasm check FILE             FILE's diagnostics from every stage (lex, parse,
                               resolve, check, verify) on standard error
+  aasm build FILE             FILE as a Windows x64 program, FILE with .exe in place
+                              of .aasm
+      -o PATH                 the program to write
+      --json                  one JSON object a line
+  aasm run FILE               build FILE in a temporary folder and run it, hidden;
+                              aasm exits with the program's exit code
+      --timeout MS            stop it after MS milliseconds (default 30000)
+      --budget BYTES          the most output kept (default 1024, 0: all)
+      --json                  one JSON object a line
+  aasm query FILE SYMBOL      a function's contract or a constant's value
+      --json                  one JSON object a line
   aasm help                   this text
 
 exit status: 0 done, 1 a test failed (aasm cover: or a gated line did not run,
-or a marker is wrong; aasm fmt and aasm check: the file has errors), 2 wrong
-use, no test matches, or a file that cannot be read`
+or a marker is wrong; aasm fmt, check, build and query: the file has errors), 2 wrong
+use, no test matches, a file that cannot be read, or aasm run: a program stopped at
+its time`
 
 main :: proc() {
 	os.exit(dispatch(os.args[1:]))
@@ -74,6 +87,8 @@ dispatch :: proc(args: []string) -> int {
 		return syntax.command(args[1:], os.to_stream(os.stdout), os.to_stream(os.stderr), context.temp_allocator)
 	case "check":
 		return ir.command(args[1:], os.to_stream(os.stderr), context.temp_allocator)
+	case "build", "run", "query":
+		return engine.command(args[0], args[1:], os.to_stream(os.stdout), os.to_stream(os.stderr), context.temp_allocator)
 	case "cover":
 		return cover.command(args[1:], pin, os.to_stream(os.stdout), os.to_stream(os.stderr))
 	}

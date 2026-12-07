@@ -38,7 +38,8 @@ given_by_ir :: proc(code: syntax.Code) -> bool {
 }
 
 // Each case of tests/fixtures/diagnostics/Ennnn, the code in the test's name,
-// gives through aasm check exactly its NAME.stderr, and one case at least
+// gives through aasm check exactly its NAME.stderr (E0311, which only a
+// build can find, through aasm build), and one case at least
 // gives the code (a case beside it may show that a mistake gives no other).
 @(private = "file")
 test_diagnostic_cases :: proc(t: ^T) {
@@ -53,7 +54,7 @@ test_diagnostic_cases :: proc(t: ^T) {
 		if !is_case || !strings.has_suffix(entry.name, ".aasm") { continue }
 		want, ok := read_file(t, "tests", "fixtures", "diagnostics", code, strings.concatenate({name, ".stderr"}, context.temp_allocator))
 		if !ok { continue }
-		result := aasm_in(t, folder, "check", entry.name)
+		result := aasm_in(t, folder, "build" if code == "E0311" else "check", entry.name)
 		exit := syntax.EXIT_TOOL if strings.contains(want, " error E09") else syntax.EXIT_ERRORS
 		expect(t, result.code == exit && result.output == want, "%s: exit %d (want %d), standard error:\n%s", entry.name, result.code, exit, result.output)
 		given ||= strings.contains(want, fmt.tprintf(" error %s: ", code))

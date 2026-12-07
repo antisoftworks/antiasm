@@ -346,7 +346,7 @@ Each row gives the code, the stage, the message template (with `{placeholders}` 
 | E0902 | lex | `{path} is {size} bytes; v0 reads files up to 16 MiB` | · |
 | E0903 | emit | `the image would be {size} bytes, past the 4 GiB a PE image can hold` | · (`{size}`: in memory, in decimal) |
 | E0904 | any | `out of memory while {doing}` | · |
-| E0905 | check | `{construct} is not supported by this aasm yet` | · (a construct of grammar v0 past the slice the checker holds, DECISIONS.md D19, or past what the Win64 lowering of the slice lowers: float and vector registers, a fifth parameter, a second result, a spill, D20. Both report it at stage `check`. Each story that widens either one takes its part away.) |
+| E0905 | check | `{construct} is not supported by this aasm yet` | · (a construct of grammar v0 past the slice the checker holds, DECISIONS.md D19, or past what the Win64 lowering of the slice lowers: float and vector registers, a fifth parameter, a second result, a spill, D20. `aasm build` also gives it for a call to, or an `#entry` on, a function with no body, as there is no linker yet (D23). All report it at stage `check`. Each story that widens one of them takes its part away.) |
 | E0999 | any | `internal error in {where}; this is a bug in aasm` | · (the tool also sends its own failure report) |
 
 ## Fixtures

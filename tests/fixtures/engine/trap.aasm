@@ -1,0 +1,9 @@
+module trap
+
+main :: fn() -> (code: u32)
+	#entry
+	{
+	mov code, 0xFFFFFFFF
+	add.trap code, 1
+	ret
+}

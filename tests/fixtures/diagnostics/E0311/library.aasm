@@ -1,0 +1,7 @@
+module lib
+
+add :: fn(a: u32, b: u32) -> (r: u32) {
+	mov r, a
+	add.wrap r, b
+	ret
+}

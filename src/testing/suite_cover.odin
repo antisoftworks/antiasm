@@ -1487,7 +1487,7 @@ test_close_twice :: proc(t: ^T) {
 		process.close(&child)
 		process.close(&child)
 		expect(t, child == {}, "%v left", child)
-		_, err := process.output(child, context.temp_allocator)
+		_, _, err := process.output(child, context.temp_allocator)
 		expect(t, err != nil, "the output of a closed program was read")
 	} else {
 		skip(t, "running programs comes with this target's qualification")

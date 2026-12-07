@@ -60,7 +60,6 @@ path :: proc(diagnostics: ^[dynamic]syntax.Diagnostic, f: Function) {
 	append(diagnostics, syntax.diagnostic(.E0707, f.end, {{"fn", f.name}}))
 }
 
-@(private = "file")
 Direction :: enum u8 {
 	Reads,
 	Writes,
@@ -71,7 +70,6 @@ Direction :: enum u8 {
 // local register of its own or of a function it calls, which no caller can
 // name. A function lower rejected with no contract is not known, and calls to
 // it are not checked.
-@(private = "file")
 Reach :: struct {
 	known:  bool,
 	any:    bool,
@@ -82,7 +80,6 @@ Reach :: struct {
 // Each function's reach in one direction: its contract when it has one, any
 // for --- with none (semantics.md EFF-2), and for a body with none what its
 // calls reach, worked out until nothing changes.
-@(private = "file")
 effects :: proc(m: Module, direction: Direction) -> []Reach {
 	reach := make([]Reach, len(m.functions))
 	for f, i in m.functions {

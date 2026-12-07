@@ -178,7 +178,7 @@ trace :: proc(command: []string, points: []Breakpoint, procedures: []pdb.Range, 
 	}
 	for id in d.debuggees { DebugActiveProcessStop(id) }
 	read_err: os.Error
-	result.output, read_err = process.output(child, allocator)
+	result.output, _, read_err = process.output(child, allocator)
 	if read_err != nil && err == .None { err = .Cannot_Read_Output }
 	return
 }
