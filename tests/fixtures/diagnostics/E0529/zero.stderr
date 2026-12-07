@@ -1,0 +1,9 @@
+zero.aasm:7:9: error E0529: div by the constant 0 always traps
+7 |     div q, 0
+  |            ^
+zero.aasm:9:9: error E0529: rem by the constant 0 always traps
+9 |     rem r, 0
+  |            ^
+zero.aasm:10:9: error E0529: div by the constant 0 always traps
+10 |     div q, ZERO
+   |            ^^^^

@@ -1,0 +1,137 @@
+module flow
+fn sign C
+  Param a:i32
+  Result s:i32
+  Mov s <- 0x0
+  Jump.E .done <- a 0x0
+  Mov s <- 0x1
+  Jump.G .done <- a 0x0
+  Mov s <- 0xFFFFFFFF
+.done:
+  Ret
+fn triangle C
+  Param n:u64
+  Result s:u64
+  Local i:u64
+  Mov s <- 0x0
+  Mov i <- n
+  Jump.E .done <- i 0x0
+.loop:
+  Add.Trap s <- i
+  Sub.Wrap i <- 0x1
+  Jump.Ne .loop <- i 0x0
+.done:
+  Ret
+fn popcount C
+  Param x:u64
+  Result c:u64
+  Local k:u64
+  Local b:u8
+  Local t:u8
+  Local w:u64
+  Mov c <- 0x0
+  Mov k <- 0x8
+.bytes:
+  Jump.E .done <- k 0x0
+  Trunc b <- x
+.bits:
+  Jump.E .next <- b 0x0
+  Mov t <- b
+  And t <- 0x1
+  Movzx w <- t
+  Add.Wrap c <- w
+  Shr b <- 0x1
+  Jmp .bits
+.next:
+  Shr x <- 0x8
+  Sub.Wrap k <- 0x1
+  Jmp .bytes
+.done:
+  Ret
+fn every_op C
+  Param a:i64
+  Param b:i64
+  Param p:ptr
+  Result r:i64
+  Local u:u64
+  Local w:u32
+  Local c:u8
+  Local n:u8
+  Local q:ptr
+  Mov r <- a
+  Add.Wrap r <- b
+  Mul.Wrap r <- 0x3
+  Mul.Trap r <- b
+  Div r <- 0x7
+  Rem r <- b
+  Neg.Wrap r <-
+  Neg.Trap r <-
+  And r <- 0xFF
+  Or r <- b
+  Xor r <- a
+  Not r <-
+  Shl r <- 0x2
+  Sar r <- 0x1
+  Bitcast u <- r
+  Shr u <- 0x3
+  Trunc n <- u
+  Rol u <- 0x7
+  Ror u <- n
+  Trunc w <- u
+  Movzx u <- w
+  Movsx r <- w
+  Trunc c <- w
+  Bitcast q <- u
+  Bitcast u <- p
+  Set.E c <- a b
+  Set.B c <- q p
+  Set.Ae c <- u 0xA
+  Jump.Ne .ne <- a b
+  Jmp .after
+.ne:
+  Jump.L .after <- a b
+  Jump.Le .after <- a b
+  Jump.G .after <- a b
+  Jump.Ge .after <- a 0xFFFFFFFFFFFFFFFF
+  Jump.B .after <- u 0xA
+  Jump.Be .after <- u 0xA
+  Jump.A .after <- q 0x0
+  Jump.Ae .after <- u 0xA
+  Jump.E .after <- a b
+  Jump.E .after <- c 0x0
+  Jump.Ne .after <- q 0x0
+  Trap
+.after:
+  Ret
+fn twice C
+  Param a:u32
+  Result r:u32
+  Mov r <- a
+  Jump.E .next <- r 0x0
+.next:
+.same:
+  Sub.Wrap r <- 0x1
+  Jump.Ne .same <- r 0x0
+  Ret
+fn two_doors C
+  Param a:u32
+  Param n:u32
+  Result r:u32
+  Mov r <- 0x0
+  Jump.E .middle <- a 0x0
+.top:
+  Add.Wrap r <- 0x1
+.middle:
+  Sub.Wrap n <- 0x1
+  Jump.Ne .top <- n 0x0
+  Ret
+fn spin C
+.again:
+  Jmp .again
+fn unreachable C
+  Param a:u32
+  Result r:u32
+  Local x:u32
+  Mov r <- a
+  Ret
+  Add.Wrap r <- x

@@ -1,0 +1,23 @@
+module label
+
+STEP :: u64 8
+
+target :: fn() {
+	ret
+}
+
+// A jump goes to a label, never to a register or anything else (CF-8), and
+// a label is no value.
+f :: fn(p: ptr, n: u64) -> (r: u64) {
+	mov r, n
+	jmp n
+	jz r, STEP
+	jnz r, target
+	jb r, n, 4
+	jmp [p]
+	jmp &target
+	jmp nil
+	mov r, .done
+.done:
+	ret
+}

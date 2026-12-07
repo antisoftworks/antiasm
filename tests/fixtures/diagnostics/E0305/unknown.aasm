@@ -1,0 +1,24 @@
+module unknown
+
+// A label inside an x64 block is the block's own: L1 cannot jump to it.
+into :: fn(x: u64, n: u8) -> (r: u64) {
+	jz n, .inside
+	x64 [in x, n = rcx; out r; clobber flags] {
+		mov r, x
+	.inside:
+		shl r, cl
+	}
+	ret
+}
+
+// One letter off a label of the function, and a label used twice.
+typo :: fn(n: u64) -> (s: u64) {
+	mov s, 0
+.loop:
+	add.wrap s, n
+	sub.wrap n, 1
+	jnz n, .lopo
+	jnz s, .nowhere
+	jz s, .nowhere
+	ret
+}

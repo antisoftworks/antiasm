@@ -1,0 +1,13 @@
+module compare
+
+// The immediate of a compare is read in the first operand's type (CMP-5).
+f :: fn(a: u8, b: i8) -> (r: u8) {
+	jb a, 256, .out
+	setl r, b, -129
+	je a, 255, .out
+	mov r, 1
+	ret
+.out:
+	mov r, 0
+	ret
+}

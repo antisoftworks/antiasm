@@ -1,0 +1,8 @@
+join.aasm:4:27: error E0701: result r is not written on every path to ret
+4 | partial :: fn(a: u32) -> (r: u32) {
+  |                           ^
+note: join.aasm:8:2: ret is here
+join.aasm:12:25: error E0701: result r is not written on every path to ret
+12 | twice :: fn(a: u32) -> (r: u32) {
+   |                         ^
+note: join.aasm:14:2: ret is here

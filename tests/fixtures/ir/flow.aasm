@@ -1,0 +1,134 @@
+module flow
+
+// -1, 0 or 1 by the sign of a (the fixture branches).
+sign :: fn(a: i32) -> (s: i32) {
+	mov s, 0
+	je a, 0, .done
+	mov s, 1
+	jg a, 0, .done
+	mov s, -1
+.done:
+	ret
+}
+
+// 1 + 2 + ... + n, counting down (the fixture loops).
+triangle :: fn(n: u64) -> (s: u64) [i: u64] {
+	mov s, 0
+	mov i, n
+	jz i, .done
+.loop:
+	add.trap s, i
+	sub.wrap i, 1
+	jnz i, .loop
+.done:
+	ret
+}
+
+// A loop inside a loop: the set bits of the eight bytes of x.
+popcount :: fn(x: u64) -> (c: u64) [k: u64, b: u8, t: u8, w: u64] {
+	mov c, 0
+	mov k, 8
+.bytes:
+	jz k, .done
+	trunc b, x
+.bits:
+	jz b, .next
+	mov t, b
+	and t, 1
+	movzx w, t
+	add.wrap c, w
+	shr b, 1
+	jmp .bits
+.next:
+	shr x, 8
+	sub.wrap k, 1
+	jmp .bytes
+.done:
+	ret
+}
+
+// Every L1 operation on registers and immediates once, every condition.
+every_op :: fn(a: i64, b: i64, p: ptr) -> (r: i64) [u: u64, w: u32, c: u8, n: u8, q: ptr] {
+	mov r, a
+	add.wrap r, b
+	mul.wrap r, 3
+	mul.trap r, b
+	div r, 7
+	rem r, b
+	neg.wrap r
+	neg.trap r
+	and r, 0xFF
+	or r, b
+	xor r, a
+	not r
+	shl r, 2
+	sar r, 1
+	bitcast u, r
+	shr u, 3
+	trunc n, u
+	rol u, 7
+	ror u, n
+	trunc w, u
+	movzx u, w
+	movsx r, w
+	trunc c, w
+	bitcast q, u
+	bitcast u, p
+	sete c, a, b
+	setb c, q, p
+	setae c, u, 10
+	jne a, b, .ne
+	jmp .after
+.ne:
+	jl a, b, .after
+	jle a, b, .after
+	jg a, b, .after
+	jge a, -1, .after
+	jb u, 10, .after
+	jbe u, 10, .after
+	ja q, nil, .after
+	jae u, 10, .after
+	je a, b, .after
+	jz c, .after
+	jnz q, .after
+	trap
+.after:
+	ret
+}
+
+// Two labels name one line, and a jump to the next line is one edge.
+twice :: fn(a: u32) -> (r: u32) {
+	mov r, a
+	jz r, .next
+.next:
+.same:
+	sub.wrap r, 1
+	jnz r, .same
+	ret
+}
+
+// Two ways into one loop: its blocks have no dominator but the entry's.
+two_doors :: fn(a: u32, n: u32) -> (r: u32) {
+	mov r, 0
+	jz a, .middle
+.top:
+	add.wrap r, 1
+.middle:
+	sub.wrap n, 1
+	jnz n, .top
+	ret
+}
+
+// A loop with no exit needs no ret (semantics.md CF-5).
+spin :: fn() {
+.again:
+	jmp .again
+}
+
+// Lines no path reaches are checked but not verified: x is never written,
+// and the last line runs on to the } (CF-6).
+unreachable :: fn(a: u32) -> (r: u32) [x: u32] {
+	mov r, a
+	ret
+	add.wrap r, x
+}

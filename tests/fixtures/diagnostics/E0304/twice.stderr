@@ -1,0 +1,4 @@
+twice.aasm:8:1: error E0304: label .done is declared twice in f
+8 | .done:
+  | ^^^^^
+note: twice.aasm:6:1: first declared here

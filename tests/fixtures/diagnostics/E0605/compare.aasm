@@ -1,0 +1,15 @@
+module compare
+
+// An integer literal is never compared with a ptr, nor nil with an integer.
+f :: fn(p: ptr, a: u64) -> (r: u8) {
+	je p, 0, .out
+	jne a, nil, .out
+	je p, nil, .out
+	movzx a, nil
+	shl a, 1.5
+	mov r, 1
+	ret
+.out:
+	mov r, 0
+	ret
+}

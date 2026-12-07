@@ -1,0 +1,10 @@
+module twice
+
+// A label names one line of its function: a second .done is E0304.
+f :: fn(a: u32) -> (r: u32) {
+	mov r, a
+.done:
+	jz r, .done
+.done:
+	ret
+}

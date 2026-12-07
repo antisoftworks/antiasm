@@ -1,0 +1,24 @@
+module operations
+
+// The operations M3 adds to the IR are lowered by the x64 stories that bring
+// them. Until then a function that has one is E0905 at the first, and the
+// others are still lowered for their own diagnostics.
+sign :: fn(a: i32) -> (s: i32) {
+	mov s, 0
+	jg a, 0, .done
+	mov s, -1
+.done:
+	ret
+}
+
+clear :: fn(a: u64) -> (r: u64) {
+	mov r, a
+	xor r, a
+	not r
+	ret
+}
+
+copy :: fn(a: u64) -> (r: u64) {
+	mov r, a
+	ret
+}

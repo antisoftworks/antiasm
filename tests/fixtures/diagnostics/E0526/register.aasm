@@ -1,0 +1,16 @@
+module register
+
+LIMIT :: u64 10
+
+f :: fn(a: u64) -> (r: u8) {
+	jb 5, a, .out
+	setb r, LIMIT, a
+	jnz nil, .out
+	jz a + 1, .out
+	jb a, 5, .out
+	mov r, 1
+	ret
+.out:
+	mov r, 0
+	ret
+}

@@ -1,0 +1,6 @@
+paths.aasm:10:1: error E0707: the body of past can reach its end without ret
+10 | }
+   | ^
+paths.aasm:18:1: error E0707: the body of before_end can reach its end without ret
+18 | }
+   | ^

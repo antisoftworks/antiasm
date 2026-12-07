@@ -1,0 +1,36 @@
+m3.aasm:6:11: error E0502: neg does not take u32
+6 |     neg.wrap u
+  |              ^
+m3.aasm:7:11: error E0502: movzx does not take ptr
+7 |     movzx r, p
+  |              ^
+m3.aasm:8:6: error E0502: not does not take f64
+8 |     not x
+  |         ^
+m3.aasm:9:11: error E0502: neg does not take f64
+9 |     neg.trap x
+  |              ^
+m3.aasm:10:6: error E0502: shl does not take f64
+10 |     shl x, 1
+   |         ^
+m3.aasm:11:9: error E0502: shl does not take f32
+11 |     shl r, f
+   |            ^
+m3.aasm:12:8: error E0502: movzx does not take f32
+12 |     movzx f, u
+   |           ^
+m3.aasm:13:11: error E0502: trunc does not take f64
+13 |     trunc u, x
+   |              ^
+m3.aasm:14:10: error E0502: bitcast does not take i32 to f32
+14 |     bitcast f, k
+   |             ^^^^
+m3.aasm:15:10: error E0502: bitcast does not take v128 to v128
+15 |     bitcast v, v
+   |             ^^^^
+m3.aasm:16:5: error E0502: jz does not take f64
+16 |     jz x, .out
+   |        ^
+m3.aasm:17:10: error E0502: setb does not take f32
+17 |     setb c, f, f
+   |             ^

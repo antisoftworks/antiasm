@@ -59,14 +59,16 @@ Constant_State :: struct {
 	bits:  u64, // and its bits
 }
 
-// Where an expression or operand is read: the function whose registers are in
-// scope (none in a constant), the declaration it belongs to, and its unknown
-// names, reported once per declaration (docs/diagnostics.md, Order).
+// Where an expression or operand is read: the function whose registers and
+// labels are in scope (none in a constant), the declaration it belongs to,
+// and its unknown names and labels, each reported once per declaration
+// (docs/diagnostics.md, Order).
 @(private)
 Scope :: struct {
 	function: ^Function,
 	decl:     string,
 	unknown:  ^[dynamic]Unknown,
+	labels:   ^[dynamic]Unknown,
 }
 
 @(private)
@@ -75,12 +77,18 @@ Unknown :: struct {
 	again: [dynamic]Span, // the later uses
 }
 
-// The constructs of language.md past the IR's slice (ir.odin), each named as
-// E0905 names it.
+// The L1 operations of language.md past the IR (ir.odin), each named as
+// E0905 names it: lea takes a memory operand, which AA-3.3 brings.
 @(private)
-LATER_MNEMONICS := [?]string {
-	"mul", "div", "rem", "neg", "and", "or", "xor", "not", "shl", "shr", "sar", "rol", "ror",
-	"movzx", "movsx", "trunc", "bitcast", "lea", "jmp", "jz", "jnz", "trap",
+LATER_MNEMONICS := [?]string{"lea"}
+
+// The L1 operations of language.md the IR holds; with LATER_MNEMONICS, every
+// one, for E0510's fix.
+@(private)
+MNEMONICS := [?]string {
+	"mov", "add", "sub", "mul", "div", "rem", "neg", "and", "or", "xor", "not",
+	"shl", "shr", "sar", "rol", "ror", "movzx", "movsx", "trunc", "bitcast",
+	"ret", "call", "trap", "jmp", "jz", "jnz",
 	"je", "jne", "jb", "jbe", "ja", "jae", "jl", "jle", "jg", "jge",
 	"sete", "setne", "setb", "setbe", "seta", "setae", "setl", "setle", "setg", "setge",
 }
@@ -274,13 +282,27 @@ body :: proc(l: ^Lowerer, f: ^Function, d: Definition) {
 	lines, defined := d.fn.body.?
 	if !defined { return }
 	unknown := make([dynamic]Unknown)
-	s := Scope{f, f.name, &unknown}
+	unknown_labels := make([dynamic]Unknown)
+	s := Scope{function = f, decl = f.name, unknown = &unknown, labels = &unknown_labels}
 	before := len(l.diagnostics)
+	// Every label first, so that a jump may name one further down.
+	labels := make([dynamic]Label)
+	for line in lines {
+		k := line.(syntax.Label_Line) or_continue
+		if first, twice := label_named(labels[:], k.label.text); twice {
+			report(l, .E0304, k.label.span, {{"label", k.label.text}, {"fn", f.name}}, note = {labels[first].span, "first declared here"})
+			continue
+		}
+		append(&labels, Label{k.label.text, -1, k.label.span})
+	}
+	f.labels = labels[:]
 	out := make([dynamic]Instruction)
 	for line in lines {
 		switch k in line {
 		case syntax.Label_Line:
-			later(l, "a label", k.label.span)
+			// A label names the next line that is an operation (CF-1).
+			at, _ := label_named(f.labels, k.label.text)
+			if f.labels[at].at < 0 { f.labels[at].at = len(out) }
 		case syntax.L0_Block:
 			later(l, "an x64 block", k.header)
 		case syntax.Instruction:
@@ -295,63 +317,355 @@ body :: proc(l: ^Lowerer, f: ^Function, d: Definition) {
 }
 
 @(private)
+label_named :: proc(labels: []Label, name: string) -> (index: int, found: bool) {
+	for label, i in labels {
+		if label.name == name { return i, true }
+	}
+	return
+}
+
+@(private)
 instruction :: proc(l: ^Lowerer, f: ^Function, s: Scope, ins: syntax.Instruction) -> (out: Instruction, ok: bool) {
 	op := ins.mnemonic.text
 	out.span = ins.span
+	out.op = op_named(op)
 	switch op {
-	case "mov":
-		// A load or a store, whose suffix gives the width of memory.
+	case "mov", "movzx", "movsx", "trunc", "bitcast":
+		// A load or a store, whose suffix gives the width of memory, is
+		// AA-3.3's.
 		for o in ins.operands {
 			if m, is_memory := o.(syntax.Memory); is_memory {
 				later(l, "a memory operand", m.span)
 				return
 			}
 		}
-		out.op = .Mov
 		no_suffix(l, ins.suffixes)
-	case "add", "sub":
-		out.op = .Add if op == "add" else .Sub
+		if op == "mov" { return binary(l, f, s, ins, out) }
+		return conversion(l, f, s, ins, out)
+	case "add", "sub", "mul":
 		out.policy = policy(l, ins)
-	case "ret":
-		out.op = .Ret
+		return binary(l, f, s, ins, out)
+	case "div", "rem", "and", "or", "xor":
+		no_suffix(l, ins.suffixes)
+		out = binary(l, f, s, ins, out) or_return
+		// A constant divisor of 0 always traps (semantics.md DIV-5).
+		if d, constant := out.sources[0].value.(Immediate); constant && d.bits == 0 && (out.op == .Div || out.op == .Rem) {
+			report(l, .E0529, out.sources[0].span, {{"op", op}})
+			return out, false
+		}
+		return out, true
+	case "neg":
+		out.policy = policy(l, ins)
+		return unary(l, f, s, ins, out)
+	case "not":
+		no_suffix(l, ins.suffixes)
+		return unary(l, f, s, ins, out)
+	case "shl", "shr", "sar", "rol", "ror":
+		no_suffix(l, ins.suffixes)
+		return shift(l, f, s, ins, out)
+	case "jmp":
+		no_suffix(l, ins.suffixes)
+		operand_count(l, ins, 1) or_return
+		out.label = label_operand(l, s, ins.operands[0]) or_return
+		return out, true
+	case "jz", "jnz":
+		// jz a is je a, 0, and jnz a is jne a, 0 (CMP-6).
+		out.op, out.condition = .Jump, .E if op == "jz" else .Ne
+		no_suffix(l, ins.suffixes)
+		operand_count(l, ins, 2) or_return
+		a, _ := compared(l, f, s, ins.mnemonic, out.condition, ins.operands[0]) or_return
+		out.sources = slice.clone([]Operand{a, {Immediate{0}, {a.span.end, a.span.end}}})
+		out.label = label_operand(l, s, ins.operands[1]) or_return
+		return out, true
+	case "ret", "trap":
 		no_suffix(l, ins.suffixes)
 		return out, operand_count(l, ins, 0)
-	case:
-		if slice.contains(LATER_MNEMONICS[:], op) {
-			later(l, op, ins.mnemonic.span)
+	}
+	if c, is_jump := condition_of(op, "j"); is_jump {
+		out.op, out.condition = .Jump, c
+		no_suffix(l, ins.suffixes)
+		operand_count(l, ins, 3) or_return
+		out.sources = compare(l, f, s, ins.mnemonic, c, ins.operands[0], ins.operands[1]) or_return
+		out.label = label_operand(l, s, ins.operands[2]) or_return
+		return out, true
+	}
+	if c, is_set := condition_of(op, "set"); is_set {
+		out.op, out.condition = .Set, c
+		no_suffix(l, ins.suffixes)
+		operand_count(l, ins, 3) or_return
+		dest := destination(l, s, op, ins.operands[0]) or_return
+		// setCC writes 1 or 0 into a u8 (CMP-2).
+		if type := f.registers[dest.reg].type; type != .U8 {
+			report(l, .E0525, dest.span, {{"op", op}, {"dest", f.registers[dest.reg].name}, {"type", TYPE_NAMES[type]}})
 			return
 		}
-		fix: Maybe(syntax.Fix)
-		known := slice.concatenate([][]string{SLICE_MNEMONICS[:], LATER_MNEMONICS[:]})
-		if near, found := one_edit_away(op, known); found {
-			fix = maybe_replace(ins.mnemonic.span, near)
-		}
-		report(l, .E0510, ins.mnemonic.span, {{"op", op}}, fix)
+		out.sources = compare(l, f, s, ins.mnemonic, c, ins.operands[1], ins.operands[2]) or_return
+		out.dests = slice.clone([]Dest{dest})
+		return out, true
+	}
+	if slice.contains(LATER_MNEMONICS[:], op) {
+		later(l, op, ins.mnemonic.span)
 		return
 	}
+	fix: Maybe(syntax.Fix)
+	known := slice.concatenate([][]string{MNEMONICS[:], LATER_MNEMONICS[:]})
+	if near, found := one_edit_away(op, known); found {
+		fix = maybe_replace(ins.mnemonic.span, near)
+	}
+	report(l, .E0510, ins.mnemonic.span, {{"op", op}}, fix)
+	return
+}
+
+// The operation of a mnemonic of the IR's own; .Mov for any other, which the
+// caller has ruled out or changes.
+@(private)
+op_named :: proc(mnemonic: string) -> (op: Op) {
+	for name, o in OP_NAMES {
+		if name == mnemonic { op = o }
+	}
+	return
+}
+
+// The condition of a mnemonic prefix + CC: jb, setge.
+@(private)
+condition_of :: proc(mnemonic, prefix: string) -> (c: Condition, ok: bool) {
+	if !strings.has_prefix(mnemonic, prefix) { return }
+	for name, k in CONDITION_NAMES {
+		if mnemonic[len(prefix):] == name { c, ok = k, true }
+	}
+	return
+}
+
+// d, s: a destination register and a source of its type. Every operation
+// but mov takes integers only (E0502).
+@(private)
+binary :: proc(l: ^Lowerer, f: ^Function, s: Scope, ins: syntax.Instruction, with: Instruction) -> (out: Instruction, ok: bool) {
+	out = with
+	op := ins.mnemonic.text
 	operand_count(l, ins, 2) or_return
 	dest := destination(l, s, op, ins.operands[0]) or_return
 	type := f.registers[dest.reg].type
 	if out.op != .Mov && !is_integer(type) {
 		report(l, .E0502, dest.span, {{"op", op}, {"type", TYPE_NAMES[type]}})
-		return
+		return out, false
 	}
 	source := value(l, s, ins.operands[1], type) or_return
 	if r, is_reg := source.value.(Reg); is_reg && f.registers[r].type != type {
 		report(l, .E0501, {dest.span.start, source.span.end}, {{"op", op}, {"a", f.registers[dest.reg].name}, {"ta", TYPE_NAMES[type]}, {"b", f.registers[r].name}, {"tb", TYPE_NAMES[f.registers[r].type]}})
-		return
+		return out, false
 	}
 	out.dests = slice.clone([]Dest{dest})
 	out.sources = slice.clone([]Operand{source})
 	return out, true
 }
 
-// The L1 operations of language.md in the IR's slice; with LATER_MNEMONICS,
-// every one, for E0510's fix.
+// neg d and not d: an integer register, and for neg a signed one
+// (semantics.md INT-4).
 @(private)
-SLICE_MNEMONICS := [?]string{"mov", "add", "sub", "ret", "call"}
+unary :: proc(l: ^Lowerer, f: ^Function, s: Scope, ins: syntax.Instruction, with: Instruction) -> (out: Instruction, ok: bool) {
+	out = with
+	op := ins.mnemonic.text
+	operand_count(l, ins, 1) or_return
+	dest := destination(l, s, op, ins.operands[0]) or_return
+	type := f.registers[dest.reg].type
+	if out.op == .Neg && !is_signed(type) || !is_integer(type) {
+		report(l, .E0502, dest.span, {{"op", op}, {"type", TYPE_NAMES[type]}})
+		return out, false
+	}
+	out.dests = slice.clone([]Dest{dest})
+	return out, true
+}
 
-// add and sub take one of .wrap and .trap (E0506), and nothing else (E0508).
+// shl, shr, sar, rol and ror d, c: an integer register shifted by a count of
+// any integer type (semantics.md SH-1). A constant count, read in d's type,
+// is below d's width (SH-3, E0528).
+@(private)
+shift :: proc(l: ^Lowerer, f: ^Function, s: Scope, ins: syntax.Instruction, with: Instruction) -> (out: Instruction, ok: bool) {
+	out = with
+	op := ins.mnemonic.text
+	operand_count(l, ins, 2) or_return
+	dest := destination(l, s, op, ins.operands[0]) or_return
+	type := f.registers[dest.reg].type
+	if !is_integer(type) {
+		report(l, .E0502, dest.span, {{"op", op}, {"type", TYPE_NAMES[type]}})
+		return out, false
+	}
+	count := value(l, s, ins.operands[1], type) or_return
+	if r, is_reg := count.value.(Reg); is_reg {
+		if t := f.registers[r].type; !is_integer(t) {
+			report(l, .E0502, count.span, {{"op", op}, {"type", TYPE_NAMES[t]}})
+			return out, false
+		}
+	} else {
+		#no_type_assert c := count.value.(Immediate) // not a register, so an immediate (Value)
+		if width := TYPE_BITS[type]; c.bits >= u64(width) {
+			// The count as written, and the unsigned value SH-1 compares
+			// when that is not how it was written (-1, a constant's name).
+			text := l.source[count.span.start:count.span.end]
+			if unsigned := fmt.aprint(c.bits); unsigned != text {
+				text = fmt.aprintf("%s (%s as unsigned)", text, unsigned)
+			}
+			report(l, .E0528, count.span, {{"count", text}, {"width", fmt.aprint(width)}, {"type", TYPE_NAMES[type]}})
+			return out, false
+		}
+	}
+	out.dests = slice.clone([]Dest{dest})
+	out.sources = slice.clone([]Operand{count})
+	return out, true
+}
+
+// movzx, movsx, trunc and bitcast d, s (semantics.md EXT-1 to EXT-5): an
+// immediate source takes d's type, as every immediate takes the type of the
+// other operand.
+@(private)
+conversion :: proc(l: ^Lowerer, f: ^Function, s: Scope, ins: syntax.Instruction, with: Instruction) -> (out: Instruction, ok: bool) {
+	out = with
+	op := ins.mnemonic.text
+	operand_count(l, ins, 2) or_return
+	dest := destination(l, s, op, ins.operands[0]) or_return
+	td := f.registers[dest.reg].type
+	if out.op != .Bitcast && !is_integer(td) {
+		report(l, .E0502, dest.span, {{"op", op}, {"type", TYPE_NAMES[td]}})
+		return out, false
+	}
+	source := value(l, s, ins.operands[1], td) or_return
+	ts := td
+	if r, is_reg := source.value.(Reg); is_reg { ts = f.registers[r].type }
+	name, text := f.registers[dest.reg].name, l.source[source.span.start:source.span.end]
+	both := Span{dest.span.start, source.span.end}
+	if out.op != .Bitcast {
+		if !is_integer(ts) {
+			report(l, .E0502, source.span, {{"op", op}, {"type", TYPE_NAMES[ts]}})
+			return out, false
+		}
+		if out.op == .Trunc && TYPE_BITS[td] >= TYPE_BITS[ts] {
+			report(l, .E0518, both, {{"dest", name}, {"src", text}})
+			return out, false
+		}
+		if out.op != .Trunc && TYPE_BITS[td] <= TYPE_BITS[ts] {
+			report(l, .E0517, both, {{"op", op}, {"dest", name}, {"src", text}})
+			return out, false
+		}
+	} else {
+		if TYPE_BITS[td] != TYPE_BITS[ts] {
+			report(l, .E0519, both, {{"dest", name}, {"td", TYPE_NAMES[td]}, {"src", text}, {"ts", TYPE_NAMES[ts]}})
+			return out, false
+		}
+		if !bitcast_pair(td, ts) {
+			report(l, .E0502, both, {{"op", op}, {"type", fmt.aprintf("%s to %s", TYPE_NAMES[ts], TYPE_NAMES[td])}})
+			return out, false
+		}
+	}
+	out.dests = slice.clone([]Dest{dest})
+	out.sources = slice.clone([]Operand{source})
+	return out, true
+}
+
+// The pairs of one width bitcast takes (EXT-4): integers with each other,
+// ptr with u64 and i64, f32 with u32 and f64 with u64, either way.
+@(private)
+bitcast_pair :: proc(a, b: Type) -> bool {
+	if is_integer(a) && is_integer(b) { return true }
+	PAIRS :: [?][2]Type{{.Ptr, .U64}, {.Ptr, .I64}, {.F32, .U32}, {.F64, .U64}}
+	allowed := false
+	for p in PAIRS {
+		allowed ||= p == {a, b} || p == {b, a}
+	}
+	return allowed
+}
+
+// The two operands of jCC and setCC (semantics.md CMP-1, CMP-5): a register
+// whose type the condition takes, and a register of its type, an immediate
+// that fits it, or nil for a ptr.
+@(private)
+compare :: proc(l: ^Lowerer, f: ^Function, s: Scope, mnemonic: syntax.Name, c: Condition, a, b: syntax.Operand) -> (sources: []Operand, ok: bool) {
+	first, type := compared(l, f, s, mnemonic, c, a) or_return
+	second := value(l, s, b, type) or_return
+	if r, is_reg := second.value.(Reg); is_reg && f.registers[r].type != type {
+		a := l.source[first.span.start:first.span.end] // compared gives a register by its name
+		report(l, .E0501, {first.span.start, second.span.end}, {{"op", mnemonic.text}, {"a", a}, {"ta", TYPE_NAMES[type]}, {"b", f.registers[r].name}, {"tb", TYPE_NAMES[f.registers[r].type]}})
+		return
+	}
+	return slice.clone([]Operand{first, second}), true
+}
+
+// The first operand of a compare: a register (E0526) of an integer type or
+// ptr whose signedness the condition carries (E0503, with the condition of
+// the same meaning for the other signedness as a fix). A ptr compares
+// unsigned.
+@(private)
+compared :: proc(l: ^Lowerer, f: ^Function, s: Scope, mnemonic: syntax.Name, c: Condition, a: syntax.Operand) -> (out: Operand, type: Type, ok: bool) {
+	span := operand_span(a)
+	if _, is_memory := a.(syntax.Memory); is_memory {
+		later(l, "a memory operand", span)
+		return
+	}
+	r: Reg
+	found := false
+	if e, is_expr := a.(syntax.Expr); is_expr {
+		if name, plain := plain_name(e); plain {
+			r, found = register_named(f.registers, name.text)
+			if _, top := l.top[name.text]; !found && !top {
+				unknown(s, name)
+				return
+			}
+		}
+	}
+	if !found {
+		report(l, .E0526, span, {{"op", mnemonic.text}})
+		return
+	}
+	type = f.registers[r].type
+	if !is_integer(type) && type != .Ptr {
+		report(l, .E0502, span, {{"op", mnemonic.text}, {"type", TYPE_NAMES[type]}})
+		return
+	}
+	signed := c >= .L
+	if c > .Ne && signed != is_signed(type) {
+		other := Condition(int(c) - 4) if signed else Condition(int(c) + 4)
+		prefix := mnemonic.text[:len(mnemonic.text) - len(CONDITION_NAMES[c])]
+		fix := maybe_replace(mnemonic.span, strings.concatenate({prefix, CONDITION_NAMES[other]}))
+		report(l, .E0503, span, {{"cc", mnemonic.text}, {"kind", "signed" if signed else "unsigned"}, {"a", f.registers[r].name}, {"type", TYPE_NAMES[type]}}, fix)
+		return
+	}
+	return {r, span}, type, true
+}
+
+// The label a jump names (semantics.md CF-8): one of its function's, else
+// E0305. A name or any other operand where the label goes is E0604.
+@(private)
+label_operand :: proc(l: ^Lowerer, s: Scope, operand: syntax.Operand) -> (index: int, ok: bool) {
+	span := operand_span(operand)
+	what := "an immediate"
+	switch o in operand {
+	case syntax.Name:
+		if at, found := label_named(s.function.labels, o.text); found { return at, true }
+		unknown_label(s, o)
+		return
+	case syntax.Expr:
+		if name, plain := plain_name(o); plain {
+			if r, found := register_named(s.function.registers, name.text); found {
+				what = TYPE_NAMES[s.function.registers[r].type]
+			} else if top, declared := l.top[name.text]; declared {
+				what = top.what
+			} else {
+				unknown(s, name)
+				return
+			}
+		}
+	case syntax.Memory:
+		what = "a memory operand"
+	case syntax.Address:
+		what = "an address"
+	case syntax.Nil:
+		what = "a ptr"
+	}
+	report(l, .E0604, span, {{"name", l.source[span.start:span.end]}, {"type", what}, {"expected", "a label"}})
+	return
+}
+
+// add, sub, mul and neg take one of .wrap and .trap (E0506), and nothing
+// else (E0508).
 @(private)
 policy :: proc(l: ^Lowerer, ins: syntax.Instruction) -> Policy {
 	for s, i in ins.suffixes {
@@ -439,7 +753,7 @@ value :: proc(l: ^Lowerer, s: Scope, operand: syntax.Operand, type: Type) -> (ou
 	case syntax.Address:
 		later(l, "an address", span)
 	case syntax.Name:
-		later(l, "a label", span)
+		report(l, .E0604, span, {{"name", o.text}, {"type", "a label"}, {"expected", TYPE_NAMES[type]}})
 	}
 	return
 }
@@ -511,7 +825,7 @@ constant_value :: proc(l: ^Lowerer, c: ^Constant_State) -> (value: ^big.Int, ok:
 	append(&l.working, c.name.text)
 	defer pop(&l.working)
 	unknown := make([dynamic]Unknown)
-	s := Scope{nil, c.name.text, &unknown}
+	s := Scope{decl = c.name.text, unknown = &unknown}
 	k := c.decl
 	if !is_integer(c.type) {
 		later(l, fmt.aprintf("a constant of type %s", k.type.text), k.type.span)
@@ -631,7 +945,7 @@ literal :: proc(text: string) -> ^big.Int {
 // MIN to MAX, or, for a bit pattern, from 0 to 2^N-1.
 @(private)
 fit :: proc(v: ^big.Int, type: Type, pattern: bool) -> (bits: u64, ok: bool) {
-	n := INTEGER_BITS[type]
+	n := TYPE_BITS[type]
 	top := exact_from(u128(1) << n) // 2^N
 	low := exact_from(0)
 	high := top
@@ -648,7 +962,7 @@ fit :: proc(v: ^big.Int, type: Type, pattern: bool) -> (bits: u64, ok: bool) {
 // bits read in type: two's complement for a signed type.
 @(private)
 read_as :: proc(bits: u64, type: Type) -> ^big.Int {
-	n := INTEGER_BITS[type]
+	n := TYPE_BITS[type]
 	if is_signed(type) && bits >> (n - 1) & 1 == 1 {
 		return exact_sub(exact_from(bits), exact_from(u128(1) << n))
 	}
@@ -709,29 +1023,45 @@ unknown :: proc(s: Scope, name: syntax.Name) {
 	append(s.unknown, Unknown{name = name})
 }
 
-// E0301 at the first use of each unknown name of the declaration, the later
-// uses counted in a note, with the one name in scope one edit away as a fix.
+@(private)
+unknown_label :: proc(s: Scope, label: syntax.Name) {
+	unknown(Scope{unknown = s.labels}, label)
+}
+
+// E0301 at the first use of each unknown name of the declaration, and E0305
+// of each unknown label, the later uses counted in a note, with the one name
+// in scope, or label of the function, one edit away as a fix.
 @(private)
 report_unknown :: proc(l: ^Lowerer, s: Scope) {
 	in_scope := make([dynamic]string)
 	for name in l.top {
 		append(&in_scope, name)
 	}
+	labels := make([dynamic]string)
 	if s.function != nil {
 		for r in s.function.registers {
 			append(&in_scope, r.name)
 		}
+		for label in s.function.labels {
+			append(&labels, label.name)
+		}
+		report_unknowns(l, s.decl, .E0305, "label", s.labels^, labels[:])
 	}
-	for u in s.unknown {
+	report_unknowns(l, s.decl, .E0301, "name", s.unknown^, in_scope[:])
+}
+
+@(private)
+report_unknowns :: proc(l: ^Lowerer, decl: string, code: syntax.Code, arg: string, unknown: [dynamic]Unknown, in_scope: []string) {
+	for u in unknown {
 		fix: Maybe(syntax.Fix)
-		if near, found := one_edit_away(u.name.text, in_scope[:]); found {
+		if near, found := one_edit_away(u.name.text, in_scope); found {
 			fix = maybe_replace(u.name.span, near)
 		}
-		d := syntax.diagnostic(.E0301, u.name.span, {{"name", u.name.text}})
+		d := syntax.diagnostic(code, u.name.span, {{arg, u.name.text}})
 		d.fix = fix
 		if len(u.again) > 0 {
 			times := "time" if len(u.again) == 1 else "times"
-			d.notes = slice.clone([]syntax.Note{{u.again[0], fmt.aprintf("used %d more %s in %s", len(u.again), times, s.decl)}})
+			d.notes = slice.clone([]syntax.Note{{u.again[0], fmt.aprintf("used %d more %s in %s", len(u.again), times, decl)}})
 		}
 		append(&l.diagnostics, d)
 	}

@@ -5,14 +5,17 @@
 // names its callee by index. Every instruction keeps the span of its line and
 // every operand the span of its bytes, so later stages report on the source.
 //
-// v0 of the IR holds the first slice of docs/PLAN.md, M2: integer constants,
+// v0 of the IR held the first slice of docs/PLAN.md, M2: integer constants,
 // functions in one module, and the operations mov, add, sub, call and ret.
-// What the tree holds past that slice is rejected by lower with E0905, never
-// passed over (DECISIONS.md D19); each M3 story widens the IR and takes its
-// part of E0905 away.
+// AA-3.2 adds every L1 operation of M3 on registers and immediates, labels
+// and jumps (docs/language.md, Operations of M2 and M3, Control flow); a body
+// is then a graph of blocks (cfg.odin). What the tree holds past that is
+// rejected by lower with E0905, never passed over (DECISIONS.md D19): memory
+// operands, lea, data, slots and L0 blocks, each taken away by its story.
 package ir
 
 import "base:intrinsics"
+import "core:strings"
 
 import "../syntax"
 
@@ -53,16 +56,22 @@ TYPE_NAMES := [Type]string {
 	.V512 = "v512",
 }
 
-// The width of an integer type in bits.
-INTEGER_BITS := #partial [Type]uint {
-	.U8  = 8,
-	.U16 = 16,
-	.U32 = 32,
-	.U64 = 64,
-	.I8  = 8,
-	.I16 = 16,
-	.I32 = 32,
-	.I64 = 64,
+// The width of every type in bits.
+TYPE_BITS := [Type]uint {
+	.U8   = 8,
+	.U16  = 16,
+	.U32  = 32,
+	.U64  = 64,
+	.I8   = 8,
+	.I16  = 16,
+	.I32  = 32,
+	.I64  = 64,
+	.F32  = 32,
+	.F64  = 64,
+	.Ptr  = 64,
+	.V128 = 128,
+	.V256 = 256,
+	.V512 = 512,
 }
 
 is_integer :: proc(t: Type) -> bool {
@@ -122,26 +131,138 @@ Op :: enum u8 {
 	Sub,
 	Call,
 	Ret,
+	Mul,
+	Div,
+	Rem,
+	Neg,
+	And,
+	Or,
+	Xor,
+	Not,
+	Shl,
+	Shr,
+	Sar,
+	Rol,
+	Ror,
+	Movzx,
+	Movsx,
+	Trunc,
+	Bitcast,
+	Jmp, // jmp .l
+	Jump, // jCC a, b, .l; jz and jnz as je and jne against 0 (semantics.md CMP-6)
+	Set, // setCC d, a, b
+	Trap,
 }
 
-// What add and sub do with a result that does not fit (semantics.md INT-1,
-// INT-2).
+// The mnemonic of each operation, as docs/language.md writes it; jump and
+// set stand for their conditions.
+OP_NAMES := [Op]string {
+	.Mov     = "mov",
+	.Add     = "add",
+	.Sub     = "sub",
+	.Call    = "call",
+	.Ret     = "ret",
+	.Mul     = "mul",
+	.Div     = "div",
+	.Rem     = "rem",
+	.Neg     = "neg",
+	.And     = "and",
+	.Or      = "or",
+	.Xor     = "xor",
+	.Not     = "not",
+	.Shl     = "shl",
+	.Shr     = "shr",
+	.Sar     = "sar",
+	.Rol     = "rol",
+	.Ror     = "ror",
+	.Movzx   = "movzx",
+	.Movsx   = "movsx",
+	.Trunc   = "trunc",
+	.Bitcast = "bitcast",
+	.Jmp     = "jmp",
+	.Jump    = "jCC",
+	.Set     = "setCC",
+	.Trap    = "trap",
+}
+
+// The operations whose destination is also their first source.
+READS_DEST :: bit_set[Op]{.Add, .Sub, .Mul, .Div, .Rem, .Neg, .And, .Or, .Xor, .Not, .Shl, .Shr, .Sar, .Rol, .Ror}
+
+// The operations after which the next line does not run (semantics.md CF-2).
+ENDS_PATH :: bit_set[Op]{.Jmp, .Ret, .Trap}
+
+// The condition of a compare, as x64 names it (docs/language.md): e and ne
+// compare the bits, b to ae unsigned values, l to ge signed ones.
+Condition :: enum u8 {
+	E,
+	Ne,
+	B,
+	Be,
+	A,
+	Ae,
+	L,
+	Le,
+	G,
+	Ge,
+}
+
+CONDITION_NAMES := [Condition]string {
+	.E  = "e",
+	.Ne = "ne",
+	.B  = "b",
+	.Be = "be",
+	.A  = "a",
+	.Ae = "ae",
+	.L  = "l",
+	.Le = "le",
+	.G  = "g",
+	.Ge = "ge",
+}
+
+// An instruction's mnemonic as its line wrote it: jz and jnz are jumps on E
+// and Ne whose zero was not written, so its span is empty.
+mnemonic :: proc(ins: Instruction, allocator := context.allocator) -> string {
+	#partial switch ins.op {
+	case .Jump:
+		zero := ins.sources[1].span
+		if zero.start == zero.end { return "jz" if ins.condition == .E else "jnz" }
+		return strings.concatenate({"j", CONDITION_NAMES[ins.condition]}, allocator)
+	case .Set:
+		return strings.concatenate({"set", CONDITION_NAMES[ins.condition]}, allocator)
+	}
+	return OP_NAMES[ins.op]
+}
+
+// What add, sub, mul and neg do with a result that does not fit
+// (semantics.md INT-1, INT-2).
 Policy :: enum u8 {
 	None,
 	Wrap,
 	Trap,
 }
 
-// One operation. mov, add and sub have one destination and one source; for
-// add and sub the destination is also the first source. A call has its
-// destinations and its arguments in the order written. ret has neither.
+// One operation. Most have one destination and one source, and for those of
+// READS_DEST the destination is also the first source; neg and not have no
+// other. A call has its destinations and its arguments in the order written.
+// A jump has its label and, when conditional, its two operands; setCC its
+// destination and its two operands. ret and trap have nothing.
 Instruction :: struct {
-	op:      Op,
-	policy:  Policy,
-	dests:   []Dest,
-	sources: []Operand,
-	callee:  int, // call: the index of the function in Module.functions
-	span:    Span, // the whole line
+	op:        Op,
+	policy:    Policy,
+	condition: Condition, // jump and set
+	dests:     []Dest,
+	sources:   []Operand,
+	callee:    int, // call: the index of the function in Module.functions
+	label:     int, // jmp and jump: the index of the label in Function.labels
+	span:      Span, // the whole line
+}
+
+// A label of a body: the instruction it names, len(body) for one that
+// stands just before the closing } (semantics.md CF-3).
+Label :: struct {
+	name: string, // with its dot
+	at:   int,
+	span: Span,
 }
 
 Convention :: enum u8 {
@@ -188,6 +309,7 @@ Function :: struct {
 	writes:     Effect,
 	defined:    bool, // it has a body here; a function written with --- has none
 	body:       []Instruction,
+	labels:     []Label, // in the order written
 	rejected:   bool, // resolve or check gave a diagnostic on it: verify leaves it, and nothing builds it
 }
 

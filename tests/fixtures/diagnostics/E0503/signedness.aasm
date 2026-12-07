@@ -1,0 +1,15 @@
+module signedness
+
+f :: fn(a: i32, b: u32, p: ptr) -> (r: u8) {
+	jb a, 0, .out
+	setge r, b, 1
+	jl p, nil, .out
+	jae b, 1, .out
+	jg a, -1, .out
+	je p, nil, .out
+	setne r, a, 0
+	ret
+.out:
+	mov r, 0
+	ret
+}

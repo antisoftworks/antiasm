@@ -43,6 +43,8 @@ Trap :: struct {
 // A run reached a function written with --- (semantics.md ERR-5): the
 // function it called, and the call. When the function run is itself one,
 // there is no call: function and instruction are -1 and span is its name.
+// A run that reaches an operation of M3 this interpreter does not run yet
+// (AA-3.9) ends here too, with callee -1, at that operation.
 Unmodelled :: struct {
 	callee:      int,
 	function:    int,
@@ -139,6 +141,8 @@ run :: proc(module: ir.Module, function: int, args: []u64, max_depth := MAX_DEPT
 			}
 			resize(&file, frame.base)
 			pop(&frames)
+		case .Mul, .Div, .Rem, .Neg, .And, .Or, .Xor, .Not, .Shl, .Shr, .Sar, .Rol, .Ror, .Movzx, .Movsx, .Trunc, .Bitcast, .Jmp, .Jump, .Set, .Trap:
+			return Unmodelled{-1, frame.function, at, ins.span}
 		}
 	}
 }
@@ -181,7 +185,7 @@ read :: proc(regs: []u64, o: ir.Operand) -> u64 {
 // whether the exact result, read in t's own range, fits it.
 @(private = "file")
 arithmetic :: proc(op: ir.Op, t: ir.Type, d, s: u64) -> (bits: u64, fits: bool) {
-	n := ir.INTEGER_BITS[t]
+	n := ir.TYPE_BITS[t]
 	mask := ~u64(0) >> (64 - n)
 	if ir.is_signed(t) {
 		a, b := signed(d, n), signed(s, n)

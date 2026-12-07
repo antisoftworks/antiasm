@@ -1,0 +1,8 @@
+m3.aasm:5:2: error E0506: mul needs .wrap or .trap
+5 |     mul r, 3
+  |     ^^^
+note: m3.aasm:5:2: .wrap keeps the result mod 2^N; .trap traps when it does not fit
+m3.aasm:6:2: error E0506: neg needs .wrap or .trap
+6 |     neg r
+  |     ^^^
+note: m3.aasm:6:2: .wrap keeps the result mod 2^N; .trap traps when it does not fit

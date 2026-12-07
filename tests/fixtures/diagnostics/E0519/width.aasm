@@ -1,0 +1,9 @@
+module width
+
+f :: fn(a: u32, x: f64, p: ptr) -> (r: u64, y: f32, q: ptr) {
+	bitcast r, a
+	bitcast y, x
+	bitcast r, x
+	bitcast q, r
+	ret
+}

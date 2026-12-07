@@ -1,0 +1,18 @@
+module m3
+
+// div and rem have no policy (DIV-6), and nothing else of M3 takes one.
+f :: fn(a: u32) -> (r: u32) [c: u8] {
+	mov r, a
+	div.trap r, 2
+	rem.wrap r, 2
+	and.wrap r, 1
+	not.u32 r
+	shl.wrap r, 1
+	movzx.u32 r, c
+	sete.u8 c, r, a
+	jz.u32 r, .out
+	jb.wrap r, a, .out
+	jmp.near .out
+.out:
+	trap.now
+}

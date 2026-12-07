@@ -1,0 +1,12 @@
+module m3
+
+f :: fn(a: u32, b: u64) -> (r: u32, c: u8) {
+	mov r, a
+	div r, b
+	jb a, b, .out
+	setb c, b, a
+	ret
+.out:
+	mov c, 0
+	ret
+}

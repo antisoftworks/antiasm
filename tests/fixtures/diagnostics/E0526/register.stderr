@@ -1,0 +1,12 @@
+register.aasm:6:5: error E0526: the first operand of jb must be a register
+6 |     jb 5, a, .out
+  |        ^
+register.aasm:7:10: error E0526: the first operand of setb must be a register
+7 |     setb r, LIMIT, a
+  |             ^^^^^
+register.aasm:8:6: error E0526: the first operand of jnz must be a register
+8 |     jnz nil, .out
+  |         ^^^
+register.aasm:9:5: error E0526: the first operand of jz must be a register
+9 |     jz a + 1, .out
+  |        ^^^^^

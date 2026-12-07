@@ -668,7 +668,7 @@ mask :: proc(bits: int) -> u64 {
 // gives in lowering exactly its NAME.stderr.
 @(private = "file")
 test_win64_rejects :: proc(t: ^T) {
-	CASES :: [?]string{"signatures", "spills"}
+	CASES :: [?]string{"signatures", "spills", "operations"}
 	for name in CASES {
 		file := strings.concatenate({name, ".aasm"}, context.temp_allocator)
 		source := read_file(t, "tests", "fixtures", "win64", "rejected", file) or_continue

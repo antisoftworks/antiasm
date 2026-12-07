@@ -1,0 +1,28 @@
+module paths
+
+// The last line is not ret: running past it reaches the }.
+past :: fn(a: u32) -> (r: u32) {
+	mov r, a
+	jz r, .zero
+	ret
+.zero:
+	add.wrap r, 1
+}
+
+// A label just before the } names no line: a jump to it reaches the end.
+before_end :: fn(a: u32) -> (r: u32) {
+	mov r, a
+	jnz r, .end
+	ret
+.end:
+}
+
+// A trap ends a path as ret does, and a loop with no exit never reaches the
+// end (CF-5): neither needs a ret.
+checked :: fn(a: u32) -> (r: u32) {
+	mov r, a
+	jnz r, .spin
+	trap
+.spin:
+	jmp .spin
+}

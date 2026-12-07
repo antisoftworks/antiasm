@@ -1,0 +1,15 @@
+module zero
+
+ZERO :: u32 0
+
+f :: fn(a: u32, b: i64) -> (q: u32, r: i64) {
+	mov q, a
+	div q, 0
+	mov r, b
+	rem r, 0
+	div q, ZERO
+	div q, 3
+	and q, 0
+	rem r, b
+	ret
+}
