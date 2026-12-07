@@ -323,6 +323,7 @@ Every rule above has the tests below. A name is what `aasm test` will run (`inte
 | MEM-1, MEM-5 | `interp.mem.little-endian`, `interp.mem.overlap` | AA-3.9 |
 | MEM-2 | `interp.mem.gap-between-regions`: reading one byte past a data declaration is `memory` | AA-3.9 |
 | MEM-3 | `interp.mem.widths`: every type loaded and stored | AA-3.9 |
+| MEM-3, MEM-5 | `x64.memory.native`: every memory form of `mov`, `add` and `sub` reads or writes exactly its width, little-endian | AA-3.3 |
 | MEM-4, MEM-7 | `interp.mem.out-of-region`: past the end of data, a slot after its call returned, a store to `rodata` through a `ptr` | AA-3.9 |
 | MEM-7 | `diag-E0527` | AA-3.3 |
 | MEM-7 | the access-violation fault report fixture | AA-6.2 |
@@ -334,6 +335,7 @@ Every rule above has the tests below. A name is what `aasm test` will run (`inte
 | ALN-2, ALN-3 | `diag-E0711` | AA-3.4 |
 | ALN-3 | `interp.contract.align-at-entry` | AA-3.9 |
 | ALN-4 | `diag-E0421` | AA-8.7 |
+| ALN-1, ALN-4 | `x64.alignment`: every form of the x64 table takes any address, and a form that needs alignment refuses memory not known to have it | AA-3.3 |
 | ALN-5 | `abi.data-and-slot-alignment` | AA-3.7 |
 | ALN-6 | `abi.stack-aligned-at-call` | AA-3.6 |
 | ALI-1, ALI-3 | `interp.mem.alias` (the example, and a copy between overlapping buffers) | AA-3.9 |
@@ -375,6 +377,7 @@ The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`
 | CF-1 to CF-8 | `native.random.seeds`: the random programs have loops, joins and unreachable lines | AA-3.8 |
 | MEM-10 | `diag-E0530`: an arithmetic source, a compare, a call argument and a copy from memory to memory | AA-3.3 |
 | MEM-11 | `win64.addressing`: each shape of the fixture `addressing` encoded, against its bytes in tests/fixtures/win64; a data base with an index as its `lea` and access | AA-3.3 |
+| INT-6, MEM-11 | `x64.addressing.native`: `lea` of every addressing shape gives base + index*scale + disp mod 2^64 natively | AA-3.3 |
 | MEM-11 | `diag-E0512`, `diag-E0513`, `diag-E0514`, `diag-E0515`, `diag-E0516` | AA-3.3 |
 | MEM-12 | `diag-E0507`, `diag-E0508`, `diag-E0509`; `interp.mem.widths` (stores of `nil` and `&name` too) | AA-3.3, AA-3.9 |
 | MEM-13 | `interp.mem.lea-no-access`: `lea` to an address in no live region, then no access | AA-3.9 |

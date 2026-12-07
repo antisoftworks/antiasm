@@ -186,3 +186,209 @@ BF 00 00 00 80      # mov edi, 0x80000000
 49 BD 08 07 06 05 04 03 02 01   # mov r13, 0x0102030405060708
 49 BE FE FF FF FF FF FF FF FF   # mov r14, -2
 49 BF 01 00 00 00 00 00 00 80   # mov r15, 0x8000000000000001
+
+# Memory operands (2.1.5, tables 2-2 and 2-3): ModRM mod 00 has no
+# displacement, 01 a disp8 and 10 a disp32; rm 100 takes a SIB
+# (scale, index, base), and mod 00 with rm 101 is [rip + disp32]. REX.X
+# extends the SIB's index, REX.B the base. A high byte has no REX beside it,
+# and memory of the low eight registers needs none. tests/fixtures/x64/
+# addressing.hex has every addressing shape.
+
+## MOV r/m8, r8
+88 08               # mov [rax], cl
+88 20               # mov [rax], ah            # no REX: 4 is AH
+44 88 7C 24 F8      # mov [rsp - 8], r15b      # REX.R; RSP as a base takes a SIB
+40 88 75 10         # mov [rbp + 16], sil      # an empty REX for SIL
+43 88 0C 08         # mov [r8 + r9], cl        # REX.X and REX.B
+88 05 00 01 00 00   # mov [rip + 256], al
+
+## MOV r/m16, r16
+66 89 08               # mov [rax], cx
+66 45 89 4C 24 02      # mov [r12 + 2], r9w
+66 89 15 F8 FF FF FF   # mov [rip - 8], dx
+
+## MOV r/m32, r32
+89 0C 88            # mov [rax + rcx*4], ecx
+41 89 45 00         # mov [r13], eax           # R13 as a base takes a disp8 of 0
+89 05 08 00 00 00   # mov [rip + 8], eax
+
+## MOV r/m64, r64
+48 89 4D F8               # mov [rbp - 8], rcx
+4E 89 3C E5 00 10 00 00   # mov [r12*8 + 0x1000], r15   # no base: SIB base 101 and a disp32; R12 as an index
+48 89 05 00 00 00 00      # mov [rip], rax
+
+## MOV r/m64, imm32
+48 C7 00 01 00 00 00            # mov qword [rax], 1
+49 C7 44 24 08 FF FF FF FF      # mov qword [r12 + 8], -1
+48 C7 05 10 00 00 00 2A 00 00 00   # mov qword [rip + 16], 42   # the immediate after the displacement
+
+## MOV r8, r/m8
+41 8A C7      # mov al, r15b
+41 8A CE      # mov cl, r14b
+41 8A D5      # mov dl, r13b
+41 8A DC      # mov bl, r12b
+41 8A E3      # mov spl, r11b
+41 8A EA      # mov bpl, r10b
+41 8A F1      # mov sil, r9b
+41 8A F8      # mov dil, r8b
+44 8A C7      # mov r8b, dil
+44 8A CE      # mov r9b, sil
+44 8A D5      # mov r10b, bpl
+44 8A DC      # mov r11b, spl
+44 8A E3      # mov r12b, bl
+44 8A EA      # mov r13b, dl
+44 8A F1      # mov r14b, cl
+44 8A F8      # mov r15b, al
+8A C1         # mov al, cl     # no REX
+45 8A C1      # mov r8b, r9b   # REX.R and REX.B
+40 8A E0      # mov spl, al    # an empty REX: 4 is SPL, not AH
+40 8A C7      # mov al, dil
+40 8A F5      # mov sil, bpl
+8A E0         # mov ah, al     # no REX: 4 is AH
+8A C7         # mov al, bh
+8A EE         # mov ch, dh
+8A FC         # mov bh, ah
+8A F5         # mov dh, ch
+8A 08         # mov cl, [rax]
+8A 20         # mov ah, [rax]
+46 8A 3C 0B   # mov r15b, [rbx + r9]
+8A 05 00 00 00 00   # mov al, [rip]
+
+## MOV r16, r/m16
+66 41 8B C7   # mov ax, r15w
+66 41 8B CE   # mov cx, r14w
+66 41 8B D5   # mov dx, r13w
+66 41 8B DC   # mov bx, r12w
+66 41 8B E3   # mov sp, r11w
+66 41 8B EA   # mov bp, r10w
+66 41 8B F1   # mov si, r9w
+66 41 8B F8   # mov di, r8w
+66 44 8B C7   # mov r8w, di
+66 44 8B CE   # mov r9w, si
+66 44 8B D5   # mov r10w, bp
+66 44 8B DC   # mov r11w, sp
+66 44 8B E3   # mov r12w, bx
+66 44 8B EA   # mov r13w, dx
+66 44 8B F1   # mov r14w, cx
+66 44 8B F8   # mov r15w, ax
+66 8B C1      # mov ax, cx
+66 45 8B C1   # mov r8w, r9w
+66 8B 08      # mov cx, [rax]
+66 41 8B 46 7F         # mov ax, [r14 + 127]
+66 8B 0D 04 00 00 00   # mov cx, [rip + 4]
+
+## MOV r32, r/m32
+41 8B C7      # mov eax, r15d
+41 8B CE      # mov ecx, r14d
+41 8B D5      # mov edx, r13d
+41 8B DC      # mov ebx, r12d
+41 8B E3      # mov esp, r11d
+41 8B EA      # mov ebp, r10d
+41 8B F1      # mov esi, r9d
+41 8B F8      # mov edi, r8d
+44 8B C7      # mov r8d, edi
+44 8B CE      # mov r9d, esi
+44 8B D5      # mov r10d, ebp
+44 8B DC      # mov r11d, esp
+44 8B E3      # mov r12d, ebx
+44 8B EA      # mov r13d, edx
+44 8B F1      # mov r14d, ecx
+44 8B F8      # mov r15d, eax
+8B C1         # mov eax, ecx
+45 8B C1      # mov r8d, r9d
+8B 04 24      # mov eax, [rsp]
+8B 45 00      # mov eax, [rbp]          # RBP as a base takes a disp8 of 0
+44 8B 84 C8 80 00 00 00   # mov r8d, [rax + rcx*8 + 128]
+8B 05 FC FF FF FF   # mov eax, [rip - 4]
+
+## MOV r64, r/m64
+49 8B C7      # mov rax, r15
+49 8B CE      # mov rcx, r14
+49 8B D5      # mov rdx, r13
+49 8B DC      # mov rbx, r12
+49 8B E3      # mov rsp, r11
+49 8B EA      # mov rbp, r10
+49 8B F1      # mov rsi, r9
+49 8B F8      # mov rdi, r8
+4C 8B C7      # mov r8, rdi
+4C 8B CE      # mov r9, rsi
+4C 8B D5      # mov r10, rbp
+4C 8B DC      # mov r11, rsp
+4C 8B E3      # mov r12, rbx
+4C 8B EA      # mov r13, rdx
+4C 8B F1      # mov r14, rcx
+4C 8B F8      # mov r15, rax
+48 8B C1      # mov rax, rcx
+4D 8B C1      # mov r8, r9
+48 8B EC      # mov rbp, rsp
+48 8B 03      # mov rax, [rbx]
+4D 8B 6D 00   # mov r13, [r13]
+48 8B 04 25 00 10 00 00   # mov rax, [0x1000]   # no base, no index: a SIB of 25 and a disp32
+48 8B 05 00 01 00 00      # mov rax, [rip + 256]
+
+## MOV r/m8, imm8
+C6 C0 00      # mov al, 0
+C6 C1 01      # mov cl, 1
+C6 C2 FF      # mov dl, -1
+C6 C3 7F      # mov bl, 127
+40 C6 C4 80   # mov spl, -128
+40 C6 C5 02   # mov bpl, 2
+40 C6 C6 FE   # mov sil, -2
+40 C6 C7 55   # mov dil, 0x55
+41 C6 C0 2A   # mov r8b, 0x2A
+41 C6 C1 64   # mov r9b, 100
+41 C6 C2 9C   # mov r10b, -100
+41 C6 C3 40   # mov r11b, 64
+41 C6 C4 C0   # mov r12b, -64
+41 C6 C5 10   # mov r13b, 16
+41 C6 C6 F0   # mov r14b, -16
+41 C6 C7 08   # mov r15b, 8
+C6 C4 FF      # mov ah, 255
+C6 C5 80      # mov ch, 128
+C6 C6 AA      # mov dh, 0xAA
+C6 C7 C8      # mov bh, 200
+C6 00 01               # mov byte [rax], 1
+41 C6 44 24 FF 80      # mov byte [r12 - 1], -128
+C6 05 00 00 00 00 FF   # mov byte [rip], 255
+
+## MOV r/m16, imm16
+66 C7 C0 00 00      # mov ax, 0
+66 C7 C1 01 00      # mov cx, 1
+66 C7 C2 FF FF      # mov dx, -1
+66 C7 C3 FF 7F      # mov bx, 0x7FFF
+66 C7 C4 00 80      # mov sp, -0x8000
+66 C7 C5 FF FF      # mov bp, 0xFFFF
+66 C7 C6 34 12      # mov si, 0x1234
+66 C7 C7 80 00      # mov di, 128
+66 41 C7 C0 7F FF   # mov r8w, -129
+66 41 C7 C1 00 01   # mov r9w, 256
+66 41 C7 C2 02 00   # mov r10w, 2
+66 41 C7 C3 FE FF   # mov r11w, -2
+66 41 C7 C4 10 00   # mov r12w, 16
+66 41 C7 C5 F0 FF   # mov r13w, -16
+66 41 C7 C6 00 40   # mov r14w, 0x4000
+66 41 C7 C7 08 00   # mov r15w, 8
+66 C7 00 34 12                     # mov word [rax], 0x1234
+66 42 C7 04 6D 00 00 00 00 FF FF   # mov word [r13*2], -1
+66 C7 05 02 00 00 00 01 00         # mov word [rip + 2], 1
+
+## MOV r/m32, imm32
+C7 C0 00 00 00 00      # mov eax, 0
+C7 C1 01 00 00 00      # mov ecx, 1
+C7 C2 FF FF FF FF      # mov edx, -1
+C7 C3 FF FF FF 7F      # mov ebx, 0x7FFFFFFF
+C7 C4 00 00 00 80      # mov esp, -0x80000000
+C7 C5 FF FF FF FF      # mov ebp, 0xFFFFFFFF
+C7 C6 78 56 34 12      # mov esi, 0x12345678
+C7 C7 80 00 00 00      # mov edi, 128
+41 C7 C0 7F FF FF FF   # mov r8d, -129
+41 C7 C1 00 01 00 00   # mov r9d, 256
+41 C7 C2 02 00 00 00   # mov r10d, 2
+41 C7 C3 FE FF FF FF   # mov r11d, -2
+41 C7 C4 00 00 01 00   # mov r12d, 0x10000
+41 C7 C5 F0 FF FF FF   # mov r13d, -16
+41 C7 C6 00 00 00 40   # mov r14d, 0x40000000
+41 C7 C7 08 00 00 00   # mov r15d, 8
+C7 45 F8 01 00 00 00            # mov dword [rbp - 8], 1
+43 C7 04 FC 78 56 34 12         # mov dword [r12 + r15*8], 0x12345678
+C7 05 00 01 00 00 FF FF FF FF   # mov dword [rip + 256], -1

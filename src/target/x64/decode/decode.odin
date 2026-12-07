@@ -5,11 +5,10 @@
 // that it can check the encoder: what encode gives must decode to the same
 // instruction.
 //
-// It reads the rows of those instructions whose operands are registers,
-// immediates, [rip + disp32] or a rel32 (of Jcc, only JO and JB). Other
-// addressing (a base, an index, a disp8) comes with the loads and stores of
-// M3; until then such bytes, like any opcode outside these rows, are
-// Not_Decoded.
+// It reads the rows of those instructions, and of LEA, whose operands are
+// registers, immediates, memory in any 64-bit addressing of ModRM and SIB
+// (tables 2-2 and 2-3) or a rel32 (of Jcc, only JO and JB). Any opcode
+// outside these rows, and an address-size prefix, are Not_Decoded.
 package decode
 
 import x64 ".."
@@ -75,6 +74,7 @@ Operand_Encoding :: enum u8 {
 	M, // ModRM.rm; ModRM.reg is the opcode's digit
 	MI, // as M, and an immediate
 	MR, // ModRM.rm, then ModRM.reg
+	RM, // ModRM.reg, then ModRM.rm
 }
 
 // The encodings that end in an immediate (the Op/En columns I, OI and MI).
@@ -91,6 +91,7 @@ IMMEDIATE := [Operand_Encoding]bool {
 	.M  = false,
 	.MI = true,
 	.MR = false,
+	.RM = false,
 }
 
 // Decodes the instruction at the start of code.
@@ -114,7 +115,8 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 	}
 	has_rex := rex != 0
 	rex_w := rex & 0x08 != 0
-	rex_r := (rex & 0x04) << 1 // REX.R and REX.B as the fourth bit of a number
+	rex_r := (rex & 0x04) << 1 // REX.R, REX.X and REX.B as the fourth bit of a number
+	rex_x := (rex & 0x02) << 2
 	rex_b := (rex & 0x01) << 3
 
 	// REX.W makes it 64 bits whatever 66 says (2.2.1.2).
@@ -125,6 +127,15 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 		out.mnemonic, encoding, size = .MOV, .MR, 8
 	case 0x89:
 		out.mnemonic, encoding = .MOV, .MR
+	case 0x8A:
+		out.mnemonic, encoding, size = .MOV, .RM, 8
+	case 0x8B:
+		out.mnemonic, encoding = .MOV, .RM
+	case 0x8D:
+		// LEA's second operand must be memory; a register there is #UD.
+		out.mnemonic, encoding = .LEA, .RM
+	case 0xC6:
+		out.mnemonic, encoding, size = .MOV, .MI, 8
 	case 0xB0 ..= 0xB7:
 		out.mnemonic, encoding, size = .MOV, .OI, 8
 	case 0xB8 ..= 0xBF:
@@ -135,6 +146,10 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 		out.mnemonic, encoding, size = .ADD, .MR, 8
 	case 0x01:
 		out.mnemonic, encoding = .ADD, .MR
+	case 0x02:
+		out.mnemonic, encoding, size = .ADD, .RM, 8
+	case 0x03:
+		out.mnemonic, encoding = .ADD, .RM
 	case 0x04:
 		out.mnemonic, encoding, size = .ADD, .I, 8
 	case 0x05:
@@ -143,6 +158,10 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 		out.mnemonic, encoding, size = .SUB, .MR, 8
 	case 0x29:
 		out.mnemonic, encoding = .SUB, .MR
+	case 0x2A:
+		out.mnemonic, encoding, size = .SUB, .RM, 8
+	case 0x2B:
+		out.mnemonic, encoding = .SUB, .RM
 	case 0x2C:
 		out.mnemonic, encoding, size = .SUB, .I, 8
 	case 0x2D:
@@ -201,7 +220,7 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 	case .O, .OI:
 		out.operands[0] = register(opcode & 7 | rex_b, size, has_rex)
 		out.count = 1
-	case .M, .MI, .MR:
+	case .M, .MI, .MR, .RM:
 		modrm := next(&r) or_return
 		reg := (modrm >> 3) & 7
 		switch opcode {
@@ -214,24 +233,29 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 			case:
 				return {}, .Not_Decoded
 			}
-		case 0xC7:
+		case 0xC6, 0xC7:
 			if reg != 0 { return {}, .Not_Decoded }
 		case 0xFF:
 			if reg != 2 { return {}, .Not_Decoded }
+		case 0x8D:
+			if modrm >> 6 == 3 { return {}, .Not_Decoded }
 		}
-		// mod 11 names a register; mod 00 with rm 101 is [rip + disp32],
-		// REX.B not counted (2.1.5, table 2-2, and 2.2.1.6).
+		// The operand in ModRM.rm accesses the operation's size; LEA's
+		// accesses nothing.
+		rm: x64.Operand
 		if modrm >> 6 == 3 {
-			out.operands[0] = register(modrm & 7 | rex_b, size, has_rex)
-		} else if modrm >> 6 == 0 && modrm & 7 == 5 {
-			disp := little_endian(&r, 4) or_return
-			out.operands[0] = x64.Rip_Relative{i32(disp)}
+			rm = register(modrm & 7 | rex_b, size, has_rex)
 		} else {
-			return {}, .Not_Decoded
+			rm = address(&r, modrm, rex_x, rex_b, 0 if opcode == 0x8D else size) or_return
 		}
+		out.operands[0] = rm
 		out.count = 1
 		if encoding == .MR {
 			out.operands[1] = register(reg | rex_r, size, has_rex)
+			out.count = 2
+		} else if encoding == .RM {
+			out.operands[0] = register(reg | rex_r, size, has_rex)
+			out.operands[1] = rm
 			out.count = 2
 		}
 	}
@@ -250,6 +274,45 @@ decode :: proc(code: []byte) -> (out: Instruction, err: Error) {
 	out.size = size
 	out.length = r.at
 	return
+}
+
+// The memory operand of a ModRM whose mod is not 11, with its SIB and its
+// displacement, of width bits (2.1.5, tables 2-2 and 2-3, and 2.2.1.6).
+@(private = "file")
+address :: proc(r: ^Reader, modrm, rex_x, rex_b: u8, width: int) -> (operand: x64.Operand, err: Error) {
+	mod := modrm >> 6
+	base := modrm & 7
+	if mod == 0 && base == 5 {
+		// [rip + disp32] in 64-bit mode, whatever REX.B says.
+		disp := little_endian(r, 4) or_return
+		return x64.Rip_Relative{disp = i32(disp), width = width}, .None
+	}
+	m := x64.Memory{width = width}
+	if base == 4 {
+		// rm 100: a SIB follows. Index 100 without REX.X is none, and the
+		// scale is then not used; with REX.X it is R12.
+		sib := next(r) or_return
+		index := (sib >> 3) & 7 | rex_x
+		if index != 4 {
+			m.index = QUADWORD[index]
+			m.scale = 1 << (sib >> 6)
+		}
+		base = sib & 7
+	}
+	// Base 101 with mod 00, which only a SIB can give here, is no base and a
+	// disp32, whatever REX.B says; so R13 as a base takes a displacement.
+	no_base := mod == 0 && base == 5
+	if !no_base { m.base = QUADWORD[base | rex_b] }
+	count := 4 if no_base else 0
+	switch mod {
+	case 1:
+		count = 1
+	case 2:
+		count = 4
+	}
+	disp := little_endian(r, count) or_return
+	m.disp = i32(disp)
+	return m, .None
 }
 
 @(private = "file")

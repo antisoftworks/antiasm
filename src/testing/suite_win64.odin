@@ -313,7 +313,7 @@ test_win64_stack :: proc(t: ^T) {
 						taken -= amount
 					case .RET:
 						expect(t, depth == 8, "%s: ret with RSP %d away from where it came in", fn, depth - 8)
-					case .MOV, .CALL, .JO, .JB, .UD2:
+					case .MOV, .LEA, .CALL, .JO, .JB, .UD2:
 					}
 					native := op
 					for operand in native.operands[:native.count] {
@@ -728,6 +728,8 @@ native_text :: proc(n: win64.Native) -> string {
 			fmt.sbprintf(&out, "%d", i64(o))
 		case x64.Rip_Relative:
 			fmt.sbprintf(&out, "[rip + %d]", o.disp)
+		case x64.Memory:
+			strings.write_string(&out, x64_memory_text(o))
 		case x64.Relative:
 			fmt.sbprintf(&out, "next%+d", o.disp)
 		}

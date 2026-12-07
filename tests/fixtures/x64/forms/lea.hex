@@ -1,0 +1,60 @@
+# LEA, Load Effective Address: Intel SDM vol. 2, LEA. The register is in
+# ModRM.reg and the address in ModRM.rm, which must be memory: it is worked
+# out and never accessed (2.1.5, tables 2-2 and 2-3). REX.W makes it 64 bits
+# and 66 16; the address is 64 bits whatever the operand size, truncated to
+# it. Every register of the destination appears in each row, with the
+# addressing shapes between them.
+
+## LEA r16, m
+66 8D 00               # lea ax, [rax]
+66 8D 49 01            # lea cx, [rcx + 1]
+66 8D 52 02            # lea dx, [rdx + 2]
+66 8D 5B 03            # lea bx, [rbx + 3]
+66 8D 24 24            # lea sp, [rsp]
+66 8D 6D 04            # lea bp, [rbp + 4]
+66 8D 76 05            # lea si, [rsi + 5]
+66 8D 7F 06            # lea di, [rdi + 6]
+66 45 8D 40 07         # lea r8w, [r8 + 7]
+66 45 8D 49 08         # lea r9w, [r9 + 8]
+66 45 8D 52 09         # lea r10w, [r10 + 9]
+66 45 8D 5B 0A         # lea r11w, [r11 + 10]
+66 45 8D 64 24 0B      # lea r12w, [r12 + 11]
+66 45 8D 6D 0C         # lea r13w, [r13 + 12]
+66 45 8D 76 0D         # lea r14w, [r14 + 13]
+66 44 8D 3D 0E 00 00 00   # lea r15w, [rip + 14]
+
+## LEA r32, m
+8D 04 08               # lea eax, [rax + rcx]
+8D 48 FF               # lea ecx, [rax - 1]
+8D 14 12               # lea edx, [rdx + rdx]
+8D 1C 9B               # lea ebx, [rbx + rbx*4]
+8D 24 C5 08 00 00 00   # lea esp, [rax*8 + 8]
+8D 6D 01               # lea ebp, [rbp + 1]
+8D 34 36               # lea esi, [rsi + rsi]
+8D 3D 10 00 00 00      # lea edi, [rip + 16]
+44 8D 00               # lea r8d, [rax]
+45 8D 49 02            # lea r9d, [r9 + 2]
+46 8D 14 D5 00 00 00 00   # lea r10d, [r10*8]
+47 8D 1C 1B            # lea r11d, [r11 + r11]
+45 8D 24 24            # lea r12d, [r12]
+45 8D 6D 00            # lea r13d, [r13]
+44 8D B4 24 00 01 00 00   # lea r14d, [rsp + 256]
+44 8D 3C 25 00 10 00 00   # lea r15d, [0x1000]
+
+## LEA r64, m
+48 8D 41 08            # lea rax, [rcx + 8]
+48 8D 0C 49            # lea rcx, [rcx + rcx*2]
+48 8D 14 85 00 00 00 00   # lea rdx, [rax*4]
+48 8D 1C 24            # lea rbx, [rsp]
+48 8D 64 24 F8         # lea rsp, [rsp - 8]
+48 8D 6C 24 20         # lea rbp, [rsp + 32]
+48 8D 75 00            # lea rsi, [rbp]
+48 8D 3D 00 00 00 00   # lea rdi, [rip]
+4C 8D 04 C1            # lea r8, [rcx + rax*8]
+4D 8D 48 01            # lea r9, [r8 + 1]
+4E 8D 14 00            # lea r10, [rax + r8]
+4F 8D 1C 24            # lea r11, [r12 + r12]
+4D 8D 64 24 80         # lea r12, [r12 - 128]
+4D 8D 6D 7F            # lea r13, [r13 + 127]
+4C 8D 35 F0 FF FF FF   # lea r14, [rip - 16]
+4C 8D BC 08 00 01 00 00   # lea r15, [rax + rcx + 256]

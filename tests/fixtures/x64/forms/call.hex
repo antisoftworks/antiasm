@@ -34,3 +34,11 @@ FF 15 08 00 00 00   # call [rip + 8]
 FF 15 FC FF FF FF   # call [rip - 4]
 FF 15 FF FF FF 7F   # call [rip + 0x7FFFFFFF]
 FF 15 00 00 00 80   # call [rip - 0x80000000]
+
+# Memory addressed by registers: ModRM 00 010 rm and its SIB and
+# displacement (2.1.5, tables 2-2 and 2-3).
+
+## CALL r/m64
+FF 10                  # call [rax]
+41 FF 54 24 08         # call [r12 + 8]
+FF 14 C5 00 10 00 00   # call [rax*8 + 0x1000]

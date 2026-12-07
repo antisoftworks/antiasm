@@ -245,3 +245,150 @@
 49 01 C7      # add r15, rax
 48 01 C8      # add rax, rcx
 4D 01 C8      # add r8, r9
+
+# Memory operands (2.1.5, tables 2-2 and 2-3), as in mov.hex: the immediate
+# comes after the displacement.
+
+## ADD r/m16, imm8
+66 83 00 01                  # add word [rax], 1
+66 83 05 00 00 00 00 FF      # add word [rip], -1
+
+## ADD r/m32, imm8
+83 44 24 08 7F               # add dword [rsp + 8], 127
+83 05 08 00 00 00 01         # add dword [rip + 8], 1
+
+## ADD r/m64, imm8
+49 83 45 00 80               # add qword [r13], -128
+48 83 05 F8 FF FF FF 02      # add qword [rip - 8], 2
+
+## ADD r/m8, imm8
+80 00 FF                     # add byte [rax], 255
+80 05 00 00 00 00 01         # add byte [rip], 1
+
+## ADD r/m16, imm16
+66 81 04 48 00 01            # add word [rax + rcx*2], 256
+66 81 05 00 00 00 00 34 12   # add word [rip], 0x1234
+
+## ADD r/m32, imm32
+81 80 00 01 00 00 E8 03 00 00   # add dword [rax + 256], 1000
+81 05 F8 FF FF FF 01 00 00 00   # add dword [rip - 8], 1
+
+## ADD r/m64, imm32
+4B 81 04 FC 00 00 00 80            # add qword [r12 + r15*8], -0x80000000
+48 81 05 00 00 00 00 FF FF FF 7F   # add qword [rip], 0x7FFFFFFF
+
+## ADD r/m8, r8
+00 08                  # add [rax], cl
+00 3C 24               # add [rsp], bh
+44 00 05 00 00 00 00   # add [rip], r8b
+
+## ADD r/m16, r16
+66 01 08               # add [rax], cx
+66 01 05 04 00 00 00   # add [rip + 4], ax
+
+## ADD r/m32, r32
+01 4D FC               # add [rbp - 4], ecx
+01 05 00 00 00 00      # add [rip], eax
+
+## ADD r/m64, r64
+4C 01 7C 24 10         # add [rsp + 16], r15
+48 01 05 00 00 00 00   # add [rip], rax
+
+# The same operations with the register first, in ModRM.reg (/r, Op/En RM):
+# for two registers the forms above are as short and come first.
+
+## ADD r8, r/m8
+41 02 C7      # add al, r15b
+41 02 CE      # add cl, r14b
+41 02 D5      # add dl, r13b
+41 02 DC      # add bl, r12b
+41 02 E3      # add spl, r11b
+41 02 EA      # add bpl, r10b
+41 02 F1      # add sil, r9b
+41 02 F8      # add dil, r8b
+44 02 C7      # add r8b, dil
+44 02 CE      # add r9b, sil
+44 02 D5      # add r10b, bpl
+44 02 DC      # add r11b, spl
+44 02 E3      # add r12b, bl
+44 02 EA      # add r13b, dl
+44 02 F1      # add r14b, cl
+44 02 F8      # add r15b, al
+02 C1         # add al, cl
+45 02 C1      # add r8b, r9b
+40 02 E0      # add spl, al
+40 02 C7      # add al, dil
+40 02 F5      # add sil, bpl
+02 E0         # add ah, al
+02 C7         # add al, bh
+02 EE         # add ch, dh
+02 FC         # add bh, ah
+02 F5         # add dh, ch
+02 08               # add cl, [rax]
+02 05 00 00 00 00   # add al, [rip]
+
+## ADD r16, r/m16
+66 41 03 C7   # add ax, r15w
+66 41 03 CE   # add cx, r14w
+66 41 03 D5   # add dx, r13w
+66 41 03 DC   # add bx, r12w
+66 41 03 E3   # add sp, r11w
+66 41 03 EA   # add bp, r10w
+66 41 03 F1   # add si, r9w
+66 41 03 F8   # add di, r8w
+66 44 03 C7   # add r8w, di
+66 44 03 CE   # add r9w, si
+66 44 03 D5   # add r10w, bp
+66 44 03 DC   # add r11w, sp
+66 44 03 E3   # add r12w, bx
+66 44 03 EA   # add r13w, dx
+66 44 03 F1   # add r14w, cx
+66 44 03 F8   # add r15w, ax
+66 03 C1      # add ax, cx
+66 45 03 C1   # add r8w, r9w
+66 03 08               # add cx, [rax]
+66 03 05 00 00 00 00   # add ax, [rip]
+
+## ADD r32, r/m32
+41 03 C7      # add eax, r15d
+41 03 CE      # add ecx, r14d
+41 03 D5      # add edx, r13d
+41 03 DC      # add ebx, r12d
+41 03 E3      # add esp, r11d
+41 03 EA      # add ebp, r10d
+41 03 F1      # add esi, r9d
+41 03 F8      # add edi, r8d
+44 03 C7      # add r8d, edi
+44 03 CE      # add r9d, esi
+44 03 D5      # add r10d, ebp
+44 03 DC      # add r11d, esp
+44 03 E3      # add r12d, ebx
+44 03 EA      # add r13d, edx
+44 03 F1      # add r14d, ecx
+44 03 F8      # add r15d, eax
+03 C1         # add eax, ecx
+45 03 C1      # add r8d, r9d
+03 04 8D 00 10 00 00   # add eax, [rcx*4 + 0x1000]
+03 0D 10 00 00 00      # add ecx, [rip + 16]
+
+## ADD r64, r/m64
+49 03 C7      # add rax, r15
+49 03 CE      # add rcx, r14
+49 03 D5      # add rdx, r13
+49 03 DC      # add rbx, r12
+49 03 E3      # add rsp, r11
+49 03 EA      # add rbp, r10
+49 03 F1      # add rsi, r9
+49 03 F8      # add rdi, r8
+4C 03 C7      # add r8, rdi
+4C 03 CE      # add r9, rsi
+4C 03 D5      # add r10, rbp
+4C 03 DC      # add r11, rsp
+4C 03 E3      # add r12, rbx
+4C 03 EA      # add r13, rdx
+4C 03 F1      # add r14, rcx
+4C 03 F8      # add r15, rax
+48 03 C1      # add rax, rcx
+4D 03 C1      # add r8, r9
+49 03 04 24            # add rax, [r12]
+4C 03 3D 00 00 00 00   # add r15, [rip]

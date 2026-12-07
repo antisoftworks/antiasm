@@ -20,6 +20,11 @@ add_x64_tests :: proc(suite: ^Suite) {
 	add(suite, "x64.rejects", test_x64_rejects)
 	add(suite, "x64.byte-registers", test_x64_byte_registers)
 	add(suite, "x64.prologue", test_x64_prologue)
+	add(suite, "x64.addressing", test_x64_addressing)
+	add(suite, "x64.addressing.every", test_x64_addressing_every)
+	add(suite, "x64.addressing.native", test_x64_addressing_native)
+	add(suite, "x64.memory.native", test_x64_memory_native)
+	add(suite, "x64.alignment", test_x64_alignment)
 	add(suite, "x64.decode.round-trip", test_x64_decode_round_trip)
 	add(suite, "x64.decode.mismatch", test_x64_decode_mismatch)
 	add(suite, "x64.decode.edges", test_x64_decode_edges)
@@ -31,7 +36,7 @@ add_x64_tests :: proc(suite: ^Suite) {
 
 // The form fixtures, one file per mnemonic under tests/fixtures/x64/forms.
 @(private = "file")
-FORM_FIXTURES := [?]string{"mov", "add", "sub", "push", "pop", "call", "ret", "jo", "jb", "ud2"}
+FORM_FIXTURES := [?]string{"mov", "lea", "add", "sub", "push", "pop", "call", "ret", "jo", "jb", "ud2"}
 
 // One line of an x64 fixture: bytes and, after "#", the instruction they
 // encode; a further "#" starts a note. A line "## INSTRUCTION" names the form
@@ -82,7 +87,7 @@ form_named :: proc(name: string) -> int {
 }
 
 // "mnemonic operand, operand" in Intel order: registers by name, integers in
-// decimal or 0x hex with an optional "-", [rip], [rip + N], [rip - N], and
+// decimal or 0x hex with an optional "-", memory as parse_memory reads it, and
 // next, next+N, next-N for a rel32 counted from the end of the instruction.
 @(private = "file")
 parse_x64 :: proc(text: string) -> (mnemonic: x64.Mnemonic, operands: []x64.Operand, problem: string) {
@@ -106,17 +111,7 @@ parse_x64_operand :: proc(text: string) -> (operand: x64.Operand, ok: bool) {
 	if register, named := reflect.enum_from_name(x64.Register, strings.to_upper(text)); named {
 		return register, true
 	}
-	if strings.has_prefix(text, "[") && strings.has_suffix(text, "]") {
-		inside := strings.trim_space(text[1:len(text) - 1])
-		if !strings.has_prefix(inside, "rip") { return }
-		offset := strings.trim_space(inside[3:])
-		if offset == "" { return x64.Rip_Relative{}, true }
-		if offset[0] != '+' && offset[0] != '-' { return }
-		value, number := parse_number(strings.trim_space(offset[1:]))
-		if offset[0] == '-' { value = -value }
-		if !number || value < i64(min(i32)) || value > i64(max(i32)) { return }
-		return x64.Rip_Relative{i32(value)}, true
-	}
+	if strings.contains(text, "[") { return parse_memory(text) }
 	if strings.has_prefix(text, "next") {
 		offset := strings.trim_space(text[4:])
 		if offset == "" { return x64.Relative{}, true }
@@ -128,6 +123,114 @@ parse_x64_operand :: proc(text: string) -> (operand: x64.Operand, ok: bool) {
 	}
 	value, number := parse_number(text)
 	return x64.Immediate(value), number
+}
+
+// The width words of a memory operand, Intel's without "ptr".
+@(private = "file")
+WIDTH_WORDS := [?]struct {
+	word: string,
+	bits: int,
+}{{"byte", 8}, {"word", 16}, {"dword", 32}, {"qword", 64}}
+
+// A memory operand: an optional width word (byte, word, dword, qword), then
+// [terms], then an optional "align N" saying the address is known to be a
+// multiple of N, a power of two. The terms are joined by + or -: a register
+// is the base, a second one or one with *scale the index, rip makes it
+// [rip + disp], and integers add up to the displacement. A scale need not be
+// one x64 has, so that the encoder's refusal can be tested.
+@(private = "file")
+parse_memory :: proc(written: string) -> (operand: x64.Operand, ok: bool) {
+	text := strings.trim_space(written)
+	width := 0
+	for w in WIDTH_WORDS {
+		if strings.has_prefix(text, w.word) && strings.has_prefix(strings.trim_space(text[len(w.word):]), "[") {
+			width = w.bits
+			text = strings.trim_space(text[len(w.word):])
+		}
+	}
+	if !strings.has_prefix(text, "[") { return }
+	inside, closed, after := strings.partition(text[1:], "]")
+	if closed == "" { return }
+	align: u8
+	if after = strings.trim_space(after); after != "" {
+		if !strings.has_prefix(after, "align ") { return }
+		bytes, number := parse_number(strings.trim_space(after[6:]))
+		if !number || bytes <= 0 || bytes & (bytes - 1) != 0 { return }
+		for i64(1) << align < bytes { align += 1 }
+	}
+
+	m := x64.Memory{width = width, align = align}
+	rip := false
+	disp: i64
+	rest := strings.trim_space(inside)
+	if !strings.has_prefix(rest, "-") { rest = strings.concatenate({"+", rest}) }
+	for rest != "" {
+		negative := rest[0] == '-'
+		if !negative && rest[0] != '+' { return }
+		rest = rest[1:]
+		end := strings.index_any(rest, "+-")
+		if end < 0 { end = len(rest) }
+		term := strings.trim_space(rest[:end])
+		rest = strings.trim_space(rest[end:])
+		name, star, factor := strings.partition(term, "*")
+		register, named := reflect.enum_from_name(x64.Register, strings.to_upper(strings.trim_space(name)))
+		switch {
+		case term == "rip":
+			if negative || rip { return }
+			rip = true
+		case named && star != "":
+			scale, number := parse_number(strings.trim_space(factor))
+			if negative || !number || m.index != nil || scale < 0 || scale > 255 { return }
+			m.index, m.scale = register, u8(scale)
+		case named:
+			if negative { return }
+			if m.base == nil {
+				m.base = register
+			} else if m.index == nil {
+				m.index, m.scale = register, 1
+			} else {
+				return
+			}
+		case:
+			value, number := parse_number(term)
+			if !number { return }
+			disp += -value if negative else value
+		}
+	}
+	if disp < i64(min(i32)) || disp > i64(max(i32)) { return }
+	m.disp = i32(disp)
+	if rip {
+		if m.base != nil || m.index != nil { return }
+		return x64.Rip_Relative{disp = m.disp, width = width, align = align}, true
+	}
+	return m, true
+}
+
+// A memory operand as parse_memory reads it, for messages.
+x64_memory_text :: proc(m: x64.Memory) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	for w in WIDTH_WORDS {
+		if w.bits == m.width { fmt.sbprintf(&b, "%s ", w.word) }
+	}
+	strings.write_byte(&b, '[')
+	terms := 0
+	if base, has := m.base.?; has {
+		strings.write_string(&b, strings.to_lower(fmt.tprint(base), context.temp_allocator))
+		terms += 1
+	}
+	if index, has := m.index.?; has {
+		if terms > 0 { strings.write_string(&b, " + ") }
+		fmt.sbprintf(&b, "%s*%d", strings.to_lower(fmt.tprint(index), context.temp_allocator), m.scale)
+		terms += 1
+	}
+	if m.disp != 0 || terms == 0 {
+		if terms > 0 { strings.write_string(&b, " - " if m.disp < 0 else " + ") }
+		magnitude := i64(m.disp)
+		if terms > 0 && magnitude < 0 { magnitude = -magnitude }
+		fmt.sbprintf(&b, "%d", magnitude)
+	}
+	strings.write_byte(&b, ']')
+	return strings.to_string(b)
 }
 
 // Any 64-bit pattern: 0xFEDCBA9876543210 is the i64 with those bits.
@@ -162,7 +265,7 @@ expect_bytes :: proc(t: ^T, file: string, line: X64_Line, encoded: x64.Encoded) 
 @(private = "file")
 registers_of :: proc(kind: x64.Kind) -> (set: bit_set[x64.Register]) {
 	switch kind {
-	case .R8, .R16, .R32, .R64, .RM64:
+	case .R8, .R16, .R32, .R64, .RM8, .RM16, .RM32, .RM64:
 		for r in x64.Register {
 			if x64.register_width(r) == x64.KIND_BITS[kind] { set += {r} }
 		}
@@ -174,19 +277,22 @@ registers_of :: proc(kind: x64.Kind) -> (set: bit_set[x64.Register]) {
 		set = {.EAX}
 	case .RAX:
 		set = {.RAX}
-	case .None, .Rel32, .Imm8, .Imm16, .Imm32, .Imm64:
+	case .None, .M, .Rel32, .Imm8, .Imm16, .Imm32, .Imm64:
 	}
 	return
 }
 
 // Every form has fixtures, every register of each register operand appears
-// in them, and every line encodes to its bytes in its form.
+// in them, every operand that takes memory is in them both addressed by
+// registers and relative to RIP, and every line encodes to its bytes in its
+// form.
 @(private = "file")
 test_x64_forms :: proc(t: ^T) {
 	context.allocator = context.temp_allocator
 	Seen :: struct {
 		lines:     int,
 		registers: [2]bit_set[x64.Register],
+		memory:    bool,
 		rip:       bool,
 		backward:  bool, // a negative rel32
 		forward:   bool, // a positive one
@@ -209,6 +315,8 @@ test_x64_forms :: proc(t: ^T) {
 				#partial switch o in operand {
 				case x64.Register:
 					s.registers[slot] += {o}
+				case x64.Memory:
+					s.memory = true
 				case x64.Rip_Relative:
 					s.rip = true
 				case x64.Relative:
@@ -225,9 +333,21 @@ test_x64_forms :: proc(t: ^T) {
 			missing := registers_of(kind) - s.registers[slot]
 			expect(t, missing == {}, "%s, operand %d: no fixture for %v", form.instruction, slot + 1, missing)
 		}
-		if form.operands[0] == .RM64 { expect(t, s.rip, "%s has no fixture with [rip + disp32]", form.instruction) }
+		if takes_memory(form) {
+			expect(t, s.memory, "%s has no fixture with memory addressed by registers", form.instruction)
+			expect(t, s.rip, "%s has no fixture with [rip + disp32]", form.instruction)
+		}
 		if form.operands[0] == .Rel32 { expect(t, s.backward && s.forward, "%s has no fixture that goes back and one that goes on", form.instruction) }
 	}
+}
+
+// Whether an operand of the form takes memory.
+@(private = "file")
+takes_memory :: proc(form: x64.Form) -> bool {
+	for kind in form.operands {
+		if kind >= .RM8 && kind <= .M { return true }
+	}
+	return false
 }
 
 // encode takes the shortest form, and the first in the table of two as short.
@@ -265,7 +385,7 @@ test_x64_rejects :: proc(t: ^T) {
 		{"mov al, ax", .No_Form},
 		{"add eax, cx", .No_Form},
 		{"sub r8w, r8d", .No_Form},
-		{"add rax, [rip + 8]", .No_Form},
+		{"add rax, [rip + 8], 1", .No_Form},
 		{"mov 1, rax", .No_Form},
 		// ADD and SUB have forms whose first operand is the accumulator; an
 		// immediate there is not one.
@@ -312,6 +432,42 @@ test_x64_rejects :: proc(t: ^T) {
 		{"add ax, -32769", .Immediate_Range},
 		{"sub al, 256", .Immediate_Range},
 		{"sub eax, 0x100000000", .Immediate_Range},
+		{"mov qword [rax], 0x80000000", .Immediate_Range},
+		{"add byte [rip], 256", .Immediate_Range},
+		// Memory x64 cannot address in 64-bit mode (2.1.5): RSP as an index,
+		// a scale other than 1, 2, 4 or 8, and registers narrower than 64
+		// bits, which need the address-size prefix.
+		{"mov rax, [rax + rsp]", .Address},
+		{"mov rax, [rsp*2]", .Address},
+		{"mov rax, [rax + rcx*3]", .Address},
+		{"mov rax, [rax + rcx*16]", .Address},
+		{"mov rax, [eax]", .Address},
+		{"mov rax, [rax + ecx*2]", .Address},
+		{"lea eax, [r8w]", .Address},
+		{"add dword [ax], 1", .Address},
+		// A REX for the address leaves no high byte (2.2.1.2).
+		{"mov ah, [r8]", .High_Byte_With_Rex},
+		{"mov [rax + r9], bh", .High_Byte_With_Rex},
+		{"add ch, [r15 + 1]", .High_Byte_With_Rex},
+		// Memory and an immediate say no width; the width word does.
+		{"mov [rax], 1", .Ambiguous_Width},
+		{"add [rip], 1", .Ambiguous_Width},
+		{"sub [rax + rcx*8], -1", .Ambiguous_Width},
+		// Memory of another width than the register, memory where none is
+		// taken, and LEA, whose operand is an address and nothing else.
+		{"mov eax, qword [rax]", .No_Form},
+		{"mov dword [rax], rcx", .No_Form},
+		{"mov byte [rip], ax", .No_Form},
+		{"mov [rax], [rcx]", .No_Form},
+		{"push [rax]", .No_Form},
+		{"pop qword [rax]", .No_Form},
+		{"call dword [rax]", .No_Form},
+		{"jo [rax]", .No_Form},
+		{"lea rax, rcx", .No_Form},
+		{"lea rax, 1", .No_Form},
+		{"lea rax, qword [rax]", .No_Form},
+		{"lea [rax], rax", .No_Form},
+		{"lea al, [rax]", .No_Form},
 	}
 	for reject in rejects {
 		mnemonic, operands, problem := parse_x64(reject.text)
@@ -402,6 +558,367 @@ test_x64_prologue :: proc(t: ^T) {
 	expect(t, value == 42, "returned %d, not 42", value)
 }
 
+// The shapes of addressing.hex: each line encodes, with encode, to its bytes,
+// and the fixture has every base with no displacement, a disp8 and a disp32,
+// every index, every scale, and an index with no base, the absolute [disp32]
+// and [rip + disp32].
+@(private = "file")
+test_x64_addressing :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	lines, ok := read_x64_fixture(t, "addressing.hex")
+	if !ok { return }
+	Displacement :: enum {
+		None,
+		Disp8,
+		Disp32,
+	}
+	bases: [Displacement]bit_set[x64.Register]
+	indexes: bit_set[x64.Register]
+	scales: bit_set[0 ..< 9]
+	no_base, absolute, rip := false, false, false
+	for line in lines {
+		encoded, _, err := x64.encode(line.mnemonic, ..line.operands)
+		if !expect(t, err == .None, "addressing.hex:%d: refused: %v", line.line, err) { continue }
+		expect_bytes(t, "addressing.hex", line, encoded)
+		for operand in line.operands {
+			#partial switch m in operand {
+			case x64.Memory:
+				index, has_index := m.index.?
+				if has_index {
+					indexes += {index}
+					scales += {int(m.scale)}
+				}
+				base, has_base := m.base.?
+				switch {
+				case !has_base && has_index:
+					no_base = true
+				case !has_base:
+					absolute = true
+				case m.disp == 0:
+					bases[.None] += {base}
+				case m.disp >= -128 && m.disp <= 127:
+					bases[.Disp8] += {base}
+				case:
+					bases[.Disp32] += {base}
+				}
+			case x64.Rip_Relative:
+				rip = true
+			}
+		}
+	}
+	all: bit_set[x64.Register]
+	for r in x64.Register.RAX ..= x64.Register.R15 { all += {r} }
+	for set, displacement in bases {
+		expect(t, set == all, "no base %v with %v", all - set, displacement)
+	}
+	expect(t, indexes == all - {.RSP}, "no index %v", all - {.RSP} - indexes)
+	expect(t, scales == {1, 2, 4, 8}, "scales %v", scales)
+	expect(t, no_base && absolute && rip, "no base %v, absolute %v, rip %v", no_base, absolute, rip)
+}
+
+// Every base (or none), every index (or none), every scale, and
+// displacements at each edge of disp8 and disp32, with a register in
+// ModRM.reg that needs no REX and one that needs REX.R: each encodes as
+// `mov r64, r/m64` to the length tables 2-2 and 2-3 give, and the decoder
+// reads it back to the same operands.
+@(private = "file")
+test_x64_addressing_every :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	displacements := []i32{0, 1, -1, 127, -128, 128, -129, max(i32), min(i32)}
+	count := 0
+	for b in -1 ..< 16 {
+		for i in -1 ..< 16 {
+			if i == int(x64.Register.RSP) { continue }
+			for scale in ([]u8{1, 2, 4, 8}) {
+				if i < 0 && scale > 1 { continue }
+				for disp in displacements {
+					m := x64.Memory{disp = disp}
+					if b >= 0 { m.base = x64.Register(b) }
+					if i >= 0 { m.index, m.scale = x64.Register(i), scale }
+					for destination in ([]x64.Register{.RAX, .R15}) {
+						encoded, _, err := x64.encode(.MOV, destination, m)
+						if !expect(t, err == .None, "mov %v, %s: %v", destination, x64_memory_text(m), err) { return }
+
+						// REX, the opcode and ModRM; a SIB for an index, for no
+						// base, or for RSP and R12; a disp32 with no base, none
+						// for 0 unless the base is RBP or R13, else the
+						// shortest.
+						low := b & 7
+						length := 3
+						if b < 0 || i >= 0 || low == 4 { length += 1 }
+						switch {
+						case b < 0:
+							length += 4
+						case disp == 0 && low != 5:
+						case disp >= -128 && disp <= 127:
+							length += 1
+						case:
+							length += 4
+						}
+						if !expect(t, encoded.length == length, "mov %v, %s: %d bytes, not %d", destination, x64_memory_text(m), encoded.length, length) { return }
+
+						problem := round_trip(encoded.bytes[:encoded.length], .MOV, []x64.Operand{destination, m})
+						if !expect(t, problem == "", "mov %v, %s: %s %s", destination, x64_memory_text(m), hex(encoded.bytes[:encoded.length]), problem) { return }
+						count += 1
+					}
+				}
+			}
+		}
+	}
+	expect(t, count == 2 * 9 * 17 * (1 + 15 * 4), "%d addresses", count)
+}
+
+// The value each register holds in the native addressing check: different
+// in every register and in every part of its bits.
+@(private = "file")
+register_value :: proc(r: x64.Register) -> u64 {
+	n := u64(x64.register_number(r)) + 1
+	return n << 44 | n << 24 | n * 0x0101
+}
+
+// Code that saves the nonvolatile registers, gives every register but RSP
+// its register_value, runs body, restores them and returns RAX.
+@(private = "file")
+with_registers :: proc(body: []byte) -> []byte {
+	SAVED :: [?]x64.Register{.RBX, .RBP, .RSI, .RDI, .R12, .R13, .R14, .R15}
+	code := make([dynamic]byte)
+	add :: proc(code: ^[dynamic]byte, mnemonic: x64.Mnemonic, operands: ..x64.Operand) {
+		encoded, _, _ := x64.encode(mnemonic, ..operands)
+		append(code, ..encoded.bytes[:encoded.length])
+	}
+	saved := SAVED
+	for r in saved { add(&code, .PUSH, r) }
+	load := x64.FORMS[form_named("MOV r64, imm64")]
+	for r in x64.Register.RAX ..= x64.Register.R15 {
+		if r == .RSP { continue }
+		encoded, _ := x64.encode_form(load, r, x64.Immediate(i64(register_value(r))))
+		append(&code, ..encoded.bytes[:encoded.length])
+	}
+	append(&code, ..body)
+	#reverse for r in saved { add(&code, .POP, r) }
+	add(&code, .RET)
+	return code[:]
+}
+
+// semantics.md INT-6 and MEM-11, natively: `lea rax, m` of every address of
+// addressing.hex gives base + index*scale + disp mod 2^64, from the registers'
+// values. An address from RSP is taken less RSP, and one from RIP less the
+// end of a `lea rcx, [rip]` after it, whose 7 bytes it then adds.
+@(private = "file")
+test_x64_addressing_native :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	if ODIN_OS != .Windows || ODIN_ARCH != .amd64 {
+		skip(t, "the code is Windows x64 code")
+		return
+	}
+	lines, ok := read_x64_fixture(t, "addressing.hex")
+	if !ok { return }
+	checked := 0
+	for line in lines {
+		if len(line.operands) != 2 { continue }
+		body := make([dynamic]byte)
+		lea, _, err := x64.encode(.LEA, x64.Register.RAX, address_only(line.operands[1]))
+		if !expect(t, err == .None, "addressing.hex:%d: lea refused: %v", line.line, err) { continue }
+		append(&body, ..lea.bytes[:lea.length])
+		want: u64
+		then: x64.Operand
+		#partial switch m in line.operands[1] {
+		case x64.Memory:
+			if base, has := m.base.?; has {
+				if base == .RSP { then = x64.Register.RSP } else { want += register_value(base) }
+			}
+			if index, has := m.index.?; has { want += register_value(index) * u64(m.scale) }
+			want += u64(i64(m.disp))
+		case x64.Rip_Relative:
+			// lea rcx, [rip]; the difference is disp less its 7 bytes.
+			here, _, _ := x64.encode(.LEA, x64.Register.RCX, x64.Rip_Relative{})
+			append(&body, ..here.bytes[:here.length])
+			then = x64.Register.RCX
+			want = u64(i64(m.disp) - i64(here.length))
+		case:
+			continue
+		}
+		if then != nil {
+			sub, _, _ := x64.encode(.SUB, x64.Register.RAX, then)
+			append(&body, ..sub.bytes[:sub.length])
+		}
+		got, _, called := call_at(with_registers(body[:]), 0, {})
+		if !expect(t, called, "addressing.hex:%d: the code could not be loaded", line.line) { return }
+		expect(t, got == want, "addressing.hex:%d: lea rax, %v gave %X, not %X", line.line, line.operands[1], got, want)
+		checked += 1
+	}
+	expect(t, checked >= 90, "only %d addresses", checked)
+}
+
+// The operand with its width taken away, as LEA takes it.
+@(private = "file")
+address_only :: proc(operand: x64.Operand) -> x64.Operand {
+	#partial switch m in operand {
+	case x64.Memory:
+		without := m
+		without.width = 0
+		return without
+	case x64.Rip_Relative:
+		without := m
+		without.width = 0
+		return without
+	}
+	return operand
+}
+
+// MEM-3 and MEM-5, natively: every form of MOV, ADD and SUB that takes
+// memory, with [rcx + 8] into a buffer of known bytes, reads or writes exactly
+// its width there, little-endian, and leaves the rest. A store writes the
+// operation's result; a load gives it to the register, which keeps its upper
+// bits for 8 and 16 bits and is zero-extended for 32 (SDM vol. 1, 3.4.1.1).
+@(private = "file")
+test_x64_memory_native :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	if ODIN_OS != .Windows || ODIN_ARCH != .amd64 {
+		skip(t, "the code is Windows x64 code")
+		return
+	}
+	BEFORE_RAX :: u64(0x1122_3344_5566_7788)
+	BEFORE_RDX :: u64(0x0F1E_2D3C_4B5A_6978)
+	load := x64.FORMS[form_named("MOV r64, imm64")]
+	address := x64.Memory{base = .RCX, disp = 8}
+	checked := 0
+	for form in x64.FORMS {
+		if !takes_memory(form) || !runs_alone(form) { continue }
+		width := x64.KIND_BITS[form.operands[0]]
+		mask := max(u64) >> uint(64 - width)
+		memory_value: u64
+		source: u64 // what the operation takes besides memory, or the register
+		instruction: x64.Encoded
+		err: x64.Error
+		switch form.encoding {
+		case .MR:
+			source = BEFORE_RDX
+			instruction, err = x64.encode_form(form, address, register_numbered(form.operands[1], 2))
+		case .MI:
+			value := i64(IMMEDIATE_OF[form.operands[1]])
+			source = u64(value)
+			instruction, err = x64.encode_form(form, address, x64.Immediate(value))
+		case .RM:
+			instruction, err = x64.encode_form(form, register_numbered(form.operands[0], 0), address)
+		case .ZO, .D, .I, .M, .O, .OI:
+			continue
+		}
+		if !expect(t, err == .None, "%s: %v", form.instruction, err) { continue }
+
+		code := make([dynamic]byte)
+		set_rax, _ := x64.encode_form(load, x64.Register.RAX, x64.Immediate(i64(BEFORE_RAX)))
+		set_rdx, _ := x64.encode_form(load, x64.Register.RDX, x64.Immediate(i64(BEFORE_RDX)))
+		append(&code, ..set_rax.bytes[:set_rax.length])
+		append(&code, ..set_rdx.bytes[:set_rdx.length])
+		append(&code, ..instruction.bytes[:instruction.length])
+		append(&code, 0xC3) // RET
+
+		buffer: [24]u8
+		for &b, i in buffer { b = u8(0xA0 + i) }
+		before := buffer
+		for i in 0 ..< width / 8 { memory_value |= u64(before[8 + i]) << uint(8 * i) }
+
+		rax, _, called := call_at(code[:], 0, {u64(uintptr(&buffer)), 0, 0, 0})
+		if !expect(t, called, "%s: the code could not be loaded", form.instruction) { return }
+
+		want_memory := memory_value
+		want_rax := BEFORE_RAX
+		if form.encoding == .RM {
+			result := operate(form.mnemonic, BEFORE_RAX, memory_value) & mask
+			want_rax = BEFORE_RAX &~ mask | result
+			if width == 32 { want_rax = result }
+		} else {
+			want_memory = operate(form.mnemonic, memory_value, source) & mask
+		}
+		got_memory: u64
+		for i in 0 ..< width / 8 { got_memory |= u64(buffer[8 + i]) << uint(8 * i) }
+		expect(t, got_memory == want_memory, "%s: memory %X after it, not %X", form.instruction, got_memory, want_memory)
+		expect(t, rax == want_rax, "%s: RAX %X after it, not %X", form.instruction, rax, want_rax)
+		for i in 0 ..< len(buffer) {
+			if i >= 8 && i < 8 + width / 8 { continue }
+			expect(t, buffer[i] == before[i], "%s: byte %d changed", form.instruction, i)
+		}
+		checked += 1
+	}
+	expect(t, checked == 42, "%d forms checked", checked)
+}
+
+// An immediate for each immediate kind, negative where it can be, so that
+// sign extension shows.
+@(private = "file", rodata)
+IMMEDIATE_OF := #partial [x64.Kind]i64 {
+	.Imm8  = -3,
+	.Imm16 = 0x1234,
+	.Imm32 = -0x1234_5678,
+}
+
+// MOV, ADD or SUB of a and b, in 64 bits.
+@(private = "file")
+operate :: proc(mnemonic: x64.Mnemonic, a, b: u64) -> u64 {
+	#partial switch mnemonic {
+	case .ADD:
+		return a + b
+	case .SUB:
+		return a - b
+	}
+	return b
+}
+
+// semantics.md ALN-1 and ALN-4. Every form of the table takes any address:
+// none is among the SDM's instructions whose memory operand must be aligned.
+// A form that needs alignment, as those will, takes only an operand known to
+// have it: Memory or Rip_Relative of fewer known zero bits is Unaligned
+// (E0421), as many or more is encoded, and a register is not memory. A memory
+// operand x64 cannot address is refused as well, whatever the form.
+@(private = "file")
+test_x64_alignment :: proc(t: ^T) {
+	context.allocator = context.temp_allocator
+	// The SDM's instructions that raise #GP on a memory operand that is not
+	// aligned to its size or to 16 bytes.
+	ALIGNED_ONLY :: [?]string {
+		"MOVAPS", "MOVAPD", "MOVDQA", "MOVNTDQA", "MOVNTDQ", "MOVNTPS", "MOVNTPD", "VMOVAPS", "VMOVAPD",
+		"VMOVDQA", "VMOVDQA32", "VMOVDQA64", "VMOVNTDQ", "VMOVNTDQA", "VMOVNTPS", "VMOVNTPD", "CMPXCHG16B",
+		"FXSAVE", "FXSAVE64", "FXRSTOR", "FXRSTOR64", "XSAVE", "XRSTOR",
+	}
+	for form in x64.FORMS {
+		name := fmt.tprint(form.mnemonic)
+		needs := false
+		for aligned in ALIGNED_ONLY { needs ||= name == aligned }
+		expect(t, (form.align != 0) == needs, "%s: aligned to %d bits in the table", form.instruction, form.align)
+	}
+
+	// A load whose memory must be aligned to 16 bytes: four zero bits.
+	aligned := x64.FORMS[form_named("MOV r64, r/m64")]
+	aligned.align = 4
+	Case :: struct {
+		operand: x64.Operand,
+		want:    x64.Error,
+	}
+	cases := []Case {
+		{x64.Memory{base = .RAX}, .Unaligned},
+		{x64.Memory{base = .RAX, align = 3}, .Unaligned},
+		{x64.Memory{base = .RAX, align = 4}, .None},
+		{x64.Memory{base = .RAX, index = .RCX, scale = 8, disp = 32, align = 6}, .None},
+		{x64.Rip_Relative{disp = 16}, .Unaligned},
+		{x64.Rip_Relative{disp = 16, align = 4}, .None},
+		{x64.Register.RCX, .None},
+	}
+	for c in cases {
+		_, err := x64.encode_form(aligned, x64.Register.RAX, c.operand)
+		expect(t, err == c.want, "%v aligned to 16: %v, not %v", c.operand, err, c.want)
+	}
+	// And in a form that takes any address, the same operands are encoded.
+	for c in cases {
+		_, err := x64.encode_form(x64.FORMS[form_named("MOV r64, r/m64")], x64.Register.RAX, c.operand)
+		expect(t, err == .None, "%v: %v", c.operand, err)
+	}
+
+	// A scale without an index, which no text can write.
+	_, _, err := x64.encode(.MOV, x64.Register.RAX, x64.Memory{base = .RAX, scale = 2})
+	expect(t, err == .Address, "a scale without an index: %v", err)
+}
+
 // The SDM's Opcode and Instruction columns of each form, read again, give its
 // encoding, opcode, digit, REX.W, operand kinds and immediate size.
 @(private = "file")
@@ -448,6 +965,13 @@ test_tables_cite :: proc(t: ^T) {
 			}
 		}
 
+		// The Instruction column: the mnemonic, then the operands' kinds. With
+		// /r, the operand it writes as r/m or m is in ModRM.rm: the first for
+		// MR, the second for RM.
+		name, _, rest := strings.partition(form.instruction, " ")
+		words := strings.split(rest, ",") if rest != "" else []string{}
+		rm_first := len(words) > 0 && in_rm_word(strings.trim_space(words[0]))
+
 		encoding: x64.Encoding
 		switch {
 		case relative:
@@ -455,7 +979,7 @@ test_tables_cite :: proc(t: ^T) {
 		case in_opcode:
 			encoding = .OI if immediate > 0 else .O
 		case modrm_reg:
-			encoding = .MR
+			encoding = .MR if rm_first else .RM
 		case digit >= 0:
 			encoding = .MI if immediate > 0 else .M
 		case immediate > 0:
@@ -473,28 +997,27 @@ test_tables_cite :: proc(t: ^T) {
 		if form.operands[1] >= .Imm8 { got_immediate = x64.KIND_BITS[form.operands[1]] }
 		expect(t, got_immediate == immediate, "%s: an immediate of %d bits, the SDM says %d", form.instruction, got_immediate, immediate)
 
-		// The Instruction column: the mnemonic, then the operands' kinds.
-		name, _, rest := strings.partition(form.instruction, " ")
 		expect(t, name == fmt.tprint(form.mnemonic), "%s is in the table as %v", form.instruction, form.mnemonic)
-		words := strings.split(rest, ",") if rest != "" else []string{}
 		expect(t, len(words) == count_operands(form), "%s has %d operands in the table", form.instruction, count_operands(form))
 		for raw, slot in words {
 			if slot >= len(form.operands) { break }
 			kind := form.operands[slot]
 			word := strings.trim_space(raw)
-			in_rm := strings.has_prefix(word, "r/m")
-			want := KIND_WORDS[kind]
-			if in_rm && kind >= .R8 && kind <= .R64 { want = fmt.tprintf("r/m%d", x64.KIND_BITS[kind]) }
-			expect(t, word == want, "%s, operand %d: %v in the table", form.instruction, slot + 1, kind)
+			expect(t, word == KIND_WORDS[kind], "%s, operand %d: %v in the table", form.instruction, slot + 1, kind)
 			rm_slot := slot == 0 && (form.encoding == .M || form.encoding == .MI || form.encoding == .MR)
-			expect(t, in_rm == rm_slot, "%s, operand %d: %s, but the table's %v puts it elsewhere", form.instruction, slot + 1, word, form.encoding)
+			rm_slot ||= slot == 1 && form.encoding == .RM
+			expect(t, in_rm_word(word) == rm_slot, "%s, operand %d: %s, but the table's %v puts it elsewhere", form.instruction, slot + 1, word, form.encoding)
 		}
 	}
 }
 
-// How the SDM's Instruction column writes each kind. Where the register is
-// in ModRM.rm it writes r/m8 to r/m64, which in this table take registers
-// only, except RM64.
+// Whether the SDM's Instruction column writes an operand in ModRM.rm.
+@(private = "file")
+in_rm_word :: proc(word: string) -> bool {
+	return strings.has_prefix(word, "r/m") || word == "m"
+}
+
+// How the SDM's Instruction column writes each kind.
 @(private = "file")
 KIND_WORDS := [x64.Kind]string {
 	.None  = "",
@@ -502,7 +1025,11 @@ KIND_WORDS := [x64.Kind]string {
 	.R16   = "r16",
 	.R32   = "r32",
 	.R64   = "r64",
+	.RM8   = "r/m8",
+	.RM16  = "r/m16",
+	.RM32  = "r/m32",
 	.RM64  = "r/m64",
+	.M     = "m",
 	.Rel32 = "rel32",
 	.AL    = "AL",
 	.AX    = "AX",
@@ -529,6 +1056,7 @@ count_operands :: proc(form: x64.Form) -> (count: int) {
 @(private = "file")
 SDM_FLAGS := [x64.Mnemonic]bit_set[x64.Status_Flag] {
 	.MOV  = {},
+	.LEA  = {},
 	.ADD  = {.OF, .SF, .ZF, .AF, .CF, .PF},
 	.SUB  = {.OF, .SF, .ZF, .AF, .CF, .PF},
 	.PUSH = {},
@@ -739,6 +1267,7 @@ test_tables_control_state :: proc(t: ^T) {
 @(private = "file")
 DECODE_FIXTURES := [?]string {
 	"forms/mov.hex",
+	"forms/lea.hex",
 	"forms/add.hex",
 	"forms/sub.hex",
 	"forms/push.hex",
@@ -749,6 +1278,7 @@ DECODE_FIXTURES := [?]string {
 	"forms/jb.hex",
 	"forms/ud2.hex",
 	"select.hex",
+	"addressing.hex",
 	"prologue.hex",
 	"return-constant.hex",
 }
@@ -778,9 +1308,14 @@ same_operand :: proc(decoded, want: x64.Operand, size: int) -> bool {
 	case x64.Register:
 		w, is := want.(x64.Register)
 		return is && d == w
+	case x64.Memory:
+		// The width only when the fixture states it; the alignment is what the
+		// encoder was told, and nothing in the bytes.
+		w, is := want.(x64.Memory)
+		return is && d.base == w.base && d.index == w.index && d.scale == w.scale && d.disp == w.disp && (w.width == 0 || w.width == d.width)
 	case x64.Rip_Relative:
 		w, is := want.(x64.Rip_Relative)
-		return is && d == w
+		return is && d.disp == w.disp && (w.width == 0 || w.width == d.width)
 	case x64.Relative:
 		w, is := want.(x64.Relative)
 		return is && d == w
@@ -838,6 +1373,21 @@ test_x64_decode_mismatch :: proc(t: ^T) {
 		{"FF 15 00 00 00 00", "call next"}, // a rel32 for memory
 		{"0F 80 00 00 00 00", "jb next"}, // another condition
 		{"0F 0B", "ret"}, // another instruction
+		{"8B 04 88", "mov eax, [rax + rcx*2]"}, // another scale
+		{"8B 04 88", "mov eax, [rax + rdx*4]"}, // another index
+		{"8B 04 88", "mov eax, [rcx + rcx*4]"}, // another base
+		{"8B 04 88", "mov eax, [rcx*4]"}, // no base
+		{"8B 04 88", "mov eax, [rax]"}, // no index
+		{"8B 04 88", "mov eax, [rax + rcx*4 + 1]"}, // another displacement
+		{"8B 00", "mov eax, [rip]"}, // RIP for a base
+		{"8B 05 00 00 00 00", "mov eax, [rax]"}, // a base for RIP
+		{"8B 05 00 00 00 00", "mov eax, [rip + 1]"}, // another displacement from RIP
+		{"8B 00", "mov eax, qword [rax]"}, // another width
+		{"8B 05 00 00 00 00", "mov eax, word [rip]"},
+		{"8B 00", "mov eax, eax"}, // a register for memory
+		{"8B C0", "mov eax, [rax]"}, // memory for a register
+		{"89 00", "mov eax, [rax]"}, // a store for a load
+		{"48 8D 00", "mov rax, [rax]"}, // LEA for MOV
 	}
 	for wrong in wrongs {
 		bytes, _, parsed := parse_hex(wrong.bytes)
@@ -886,6 +1436,29 @@ test_x64_decode_edges :: proc(t: ^T) {
 		{"89 05 08 00 00 00", "mov [rip + 8], eax", 32, .None},
 		{"81 05 F8 FF FF FF 01 00 00 00", "add [rip - 8], 1", 32, .None},
 		{"41 FF 15 00 00 00 00", "call [rip]", 64, .None},
+		{"41 8B 05 08 00 00 00", "mov eax, [rip + 8]", 32, .None},
+		// Memory addressed by registers (tables 2-2 and 2-3): SIB base 101
+		// with mod 00 is no base whatever REX.B says; index 100 without
+		// REX.X is none whatever the scale; encodings longer than the
+		// encoder's read the same.
+		{"89 45 08", "mov [rbp + 8], eax", 32, .None},
+		{"89 04 24", "mov [rsp], eax", 32, .None},
+		{"89 00", "mov [rax], eax", 32, .None},
+		{"41 8B 04 25 00 01 00 00", "mov eax, [256]", 32, .None},
+		{"43 8B 04 2D 10 00 00 00", "mov eax, [r13*1 + 16]", 32, .None},
+		{"8B 04 A0", "mov eax, [rax]", 32, .None},
+		{"8B 04 20", "mov eax, [rax]", 32, .None},
+		{"8B 40 00", "mov eax, [rax]", 32, .None},
+		{"8B 80 00 00 00 00", "mov eax, [rax]", 32, .None},
+		{"8A 20", "mov ah, [rax]", 8, .None},
+		{"40 8A 20", "mov spl, [rax]", 8, .None},
+		{"66 8B 00", "mov ax, word [rax]", 16, .None},
+		{"C7 00 01 00 00 00", "mov dword [rax], 1", 32, .None},
+		{"48 C7 00 01 00 00 00", "mov qword [rax], 1", 64, .None},
+		{"C6 00 FF", "mov byte [rax], -1", 8, .None},
+		{"48 8D 00", "lea rax, [rax]", 64, .None},
+		{"66 48 8D 00", "lea rax, [rax]", 64, .None},
+		{"8D 05 00 00 00 00", "lea eax, [rip]", 32, .None},
 		// A rel32 after the opcode; REX.W wins over 66 for near jumps and
 		// calls, and UD2 is UD2 whatever its prefixes.
 		{"48 E8 08 00 00 00", "call next+8", 64, .None},
@@ -905,21 +1478,32 @@ test_x64_decode_edges :: proc(t: ^T) {
 		{"FF 15 00 00", "", 0, .Truncated},
 		{"B8 01 00", "", 0, .Truncated},
 		{"48 B8 01 00 00 00 00 00 00", "", 0, .Truncated},
+		{"8B 04", "", 0, .Truncated}, // the SIB
+		{"8B 40", "", 0, .Truncated}, // the disp8
+		{"8B 44 24", "", 0, .Truncated},
+		{"8B 84 24 00 00", "", 0, .Truncated}, // the disp32
+		{"8B 04 25 00 00 00", "", 0, .Truncated},
+		{"8B 05 00", "", 0, .Truncated},
+		{"C6 00", "", 0, .Truncated}, // the immediate after the address
+		{"C7 44 24 08 01 00 00", "", 0, .Truncated},
+		{"8D", "", 0, .Truncated},
 		// More than 15 bytes (2.3.11).
 		{"66 66 66 66 66 66 66 66 66 66 66 66 66 66 66", "", 0, .Too_Long},
 		{"66 66 66 66 66 66 66 66 66 66 66 66 66 66 89 C8", "", 0, .Too_Long},
 		{"40 40 40 40 40 40 40 40 40 40 40 B8 01 00 00 00", "", 0, .Too_Long},
-		// Not among the rows: another opcode, prefix or digit, other
-		// addressing, and near branches with 66.
+		// Not among the rows: another opcode, prefix or digit, LEA of a
+		// register (#UD), 32-bit addressing, and near branches with 66.
 		{"90", "", 0, .Not_Decoded},
 		{"F3 C3", "", 0, .Not_Decoded},
 		{"83 C8 01", "", 0, .Not_Decoded},
 		{"80 F8 01", "", 0, .Not_Decoded},
 		{"C7 C8 01 00 00 00", "", 0, .Not_Decoded},
+		{"C6 08 01", "", 0, .Not_Decoded},
+		{"C6 F8 01", "", 0, .Not_Decoded}, // xabort 1
 		{"FF D8", "", 0, .Not_Decoded},
-		{"89 45 08", "", 0, .Not_Decoded},
-		{"89 04 24", "", 0, .Not_Decoded},
-		{"89 00", "", 0, .Not_Decoded},
+		{"8D C0", "", 0, .Not_Decoded},
+		{"48 8D C1", "", 0, .Not_Decoded},
+		{"67 8B 00", "", 0, .Not_Decoded},
 		{"66 FF D0", "", 0, .Not_Decoded},
 		{"66 C3", "", 0, .Not_Decoded},
 		{"66 E8 00 00 00 00", "", 0, .Not_Decoded},
