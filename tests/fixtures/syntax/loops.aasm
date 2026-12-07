@@ -1,0 +1,56 @@
+module loops
+
+// 1 + 2 + ... + n, counting down; 0 for n = 0. Traps on overflow.
+triangle :: fn(n: u64) -> (s: u64) [i: u64] {
+	mov s, 0
+	mov i, n
+	jz i, .done
+.loop:
+	add.trap s, i
+	sub.wrap i, 1
+	jnz i, .loop
+.done:
+	ret
+}
+
+// The set bits of the bytes p[0 : n], in two loops, one inside the other.
+popcount_bytes :: fn(p: ptr, n: u64) -> (c: u64)
+	#reads p[0 : n]
+	#writes none
+	[i: u64, b: u8, t: u8, w: u64] {
+	mov c, 0
+	mov i, 0
+	jae i, n, .done
+.bytes:
+	mov b, [p + i]
+.bits:
+	jz b, .next
+	mov t, b
+	and t, 1
+	movzx w, t
+	add.wrap c, w
+	shr b, 1
+	jmp .bits
+.next:
+	add.wrap i, 1
+	jb i, n, .bytes
+.done:
+	ret
+}
+
+// Copies n bytes from src to dst, last byte first, so an overlap with dst
+// above src is copied right.
+copy_down :: fn(dst: ptr, src: ptr, n: u64)
+	#reads src[0 : n]
+	#writes dst[0 : n]
+	[i: u64, b: u8] {
+	mov i, n
+.loop:
+	jz i, .done
+	sub.wrap i, 1
+	mov b, [src + i]
+	mov [dst + i], b
+	jmp .loop
+.done:
+	ret
+}

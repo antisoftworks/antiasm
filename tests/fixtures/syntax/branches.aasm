@@ -1,0 +1,48 @@
+module branches
+
+// The index of the first byte of p[0 : n] equal to c, or n when there is none.
+find_byte :: fn(p: ptr, n: u64, c: u8) -> (at: u64)
+	#reads p[0 : n]
+	#writes none
+	[x: u8] {
+	mov at, n
+	je p, nil, .done
+	mov at, 0
+.loop:
+	jae at, n, .done
+	mov x, [p + at]
+	je x, c, .done
+	add.wrap at, 1
+	jmp .loop
+.done:
+	ret
+}
+
+// -1, 0 or 1 by the sign of a, with each condition against an immediate.
+sign :: fn(a: i32) -> (s: i32) {
+	mov s, 0
+	je a, 0, .done
+	mov s, 1
+	jg a, 0, .done
+	mov s, -1
+.done:
+	ret
+}
+
+// 1 when lo <= x < hi as unsigned numbers, else 0.
+in_range :: fn(x: u64, lo: u64, hi: u64) -> (r: u8) [above: u8, below: u8] {
+	setae above, x, lo
+	setb below, x, hi
+	mov r, above
+	and r, below
+	ret
+}
+
+// The end of a run: a trap ends a path as ret does.
+checked_index :: fn(i: u64, n: u64) -> (r: u64) {
+	jb i, n, .ok
+	trap
+.ok:
+	mov r, i
+	ret
+}

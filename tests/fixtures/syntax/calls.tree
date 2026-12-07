@@ -1,0 +1,78 @@
+module calls
+import kernel32 "kernel32.dll"
+  fn CreateFileA "win64" name:ptr access:u32 share:u32 security:ptr disposition:u32 flags:u32 template_file:ptr -> ptr
+  fn CloseHandle "win64" handle:ptr -> u32
+const GENERIC_READ u32 0x80000000
+const OPEN_EXISTING u32 3
+data path readonly "C:/temp/x.txt\0"
+fn gcd
+  params a:u64 b:u64
+  results g:u64
+  locals r:u64
+  body
+    mov g a
+    jz b .done
+    mov r a
+    rem r b
+    call g <- gcd b r
+    label .done
+    ret
+fn is_even
+  params n:u64
+  results e:u8
+  locals m:u64
+  body
+    mov e 1
+    jz n .done
+    mov m n
+    sub.wrap m 1
+    call e <- is_odd m
+    label .done
+    ret
+fn is_odd
+  params n:u64
+  results o:u8
+  locals m:u64
+  body
+    mov o 0
+    jz n .done
+    mov m n
+    sub.wrap m 1
+    call o <- is_even m
+    label .done
+    ret
+fn mix
+  params a:u64 b:u64 c:u64 d:u64 e:u64 f:u64
+  results r:u64
+  body
+    mov r a
+    add.wrap r b
+    xor r c
+    add.wrap r d
+    xor r e
+    add.wrap r f
+    ret
+fn callers
+  params x:u64
+  results y:u64 ok:u32
+  locals h:ptr kept:u64 cell:slot u64
+  body
+    mov kept x
+    call y <- mix x 1 2 3 4 x
+    call y <- mix y y y y y kept
+    mov [cell] y
+    call <- bump &cell
+    mov y [cell]
+    call h <- kernel32.CreateFileA &path GENERIC_READ 0 nil OPEN_EXISTING 0 nil
+    call ok <- kernel32.CloseHandle h
+    ret
+fn bump
+  params p:ptr
+  #reads p[0..8]
+  #writes p[0..8]
+  locals v:u64
+  body
+    mov v [p]
+    add.wrap v 1
+    mov [p] v
+    ret
