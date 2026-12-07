@@ -1449,9 +1449,28 @@ test_run_output_unread :: proc(t: ^T) {
 @(private = "file")
 test_start_faults :: proc(t: ^T) {
 	when ODIN_OS == .Windows {
+		// Its own folder for temporary files, where a capture left behind
+		// would be found.
+		temp := path_of(t.root, "build", "start-faults")
+		os.remove_all(temp)
+		if _, made := build_folder(t, "start-faults"); !made { return }
+		old := os.get_env("TMP", context.temp_allocator)
+		os.set_env("TMP", temp)
+		defer restore_env("TMP", old)
+
+		// Once, so that what Windows opens for the first call is open before
+		// the handles are counted.
+		process.start({t.exe, "version"}, false, "", {.Create_Job})
+		before, counted := open_handles()
+		if !expect(t, counted, "Windows does not count the handles") { return }
 		for fault in process.Fault {
 			child, started := process.start({t.exe, "version"}, false, "", {fault})
-			expect(t, !started && child == {}, "%v: started %v, %v left", fault, started, child)
+			expect(t, !started, "%v: started", fault)
+			if started { process.close(&child) }
+			after, _ := open_handles()
+			expect(t, after == before, "%v: %d handles left open", fault, i64(after) - i64(before))
+			left, err := os.read_all_directory_by_path(temp, context.temp_allocator)
+			expect(t, err == nil && len(left) == 0, "%v: %d files left in %s (%v)", fault, len(left), temp, err)
 		}
 	} else {
 		skip(t, "running programs comes with this target's qualification")
