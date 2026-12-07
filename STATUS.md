@@ -265,3 +265,17 @@
 - Tests: `aasm test`: 186 of 186 on Windows x64 at -o:minimal, with `cli.build`, `cli.build-refuses-errors` (ERR-6), `cli.run` (`fn-add.aasm` exits 5, a `.trap` program 0xC000001D), `cli.query`, `engine.faults`, `engine.run-report`, `engine.json`, `engine.remove-folder`, `process.output-limit` and `diag-E0311`. cmd/aasm type-checks for linux_amd64, linux_arm64 and darwin_arm64.
 - Coverage: `aasm cover` 5240 of 5240 lines and 3856 of 3856 branches; `aasm cover --changed` against main 565 of 565 and 290 of 290. Cover markers: one more (another platform, in `engine.same_file`).
 - Not yet: unwind data for the lowered functions (M3), the native comparison with the interpreter (AA-2.11), `aasm check --json`. Failing cases: none. Supported targets: Windows x64. Next action: AA-2.11.
+
+## 2026-12-07: M2, the interpreter against the native slice (AA-2.11.1)
+
+M2 (docs/PLAN.md): `aasm build add.aasm` gives a PE32+ that returns `a+b` as its exit code, checked against the interpreter, with byte-exact fixtures.
+
+- Commands: `odin build cmd/aasm -out:build/aasm.exe -o:minimal` with the locked compiler, `build/aasm test native.slice`, `build/aasm build tests/fixtures/ir/fn-add.aasm -o build/add.exe` (the program exits 5).
+- `native.slice.add-boundaries` (semantics.md G-3): `add.wrap(a, b)` and `add.trap(a, b)` for every pair of 0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFE and 0xFFFFFFFF, 72 programs built with `aasm build` and run by Windows. The interpreter's result and the exit code are the same number, the sum mod 2^32. The 15 `.trap` pairs that overflow end in an `overflow` trap in `add` in the interpreter and exit 0xC000001D natively.
+- `native.slice.constant-return`: the same six values, 42, 259 and 0xC000001D returned as constants, equal on both.
+- `native.slice.invalid-inputs` (ERR-6): 8 wrong programs (E0504 above and below the range, E0501, E0702, E0301, E0701, E0706, E0311) give their diagnostic from `aasm build` and `aasm run`, and no program is written.
+- Seen to fail: with the lowering emitting SUB for `add`, `native.slice.add-boundaries` fails on the first sum that differs.
+- Tests: `aasm test` filters `native.` 4, `interp.` 9, `win64.` 11, `pe.` 7, `x64` 10, `diag-` 32, `engine.` 4, `cli.` 10, `runner` 6: all pass on Windows x64 at -o:minimal. cmd/aasm type-checks for linux_amd64, linux_arm64 and darwin_arm64, where `native.slice.` is skipped.
+- Metrics: `native.slice.add-boundaries` about 9 to 15 s, the other two about 1 s each. No speed claims.
+- Coverage (`aasm cover native.slice --changed` against main): 1 of 1 changed gated lines. Cover markers: unchanged.
+- Failing cases: none. Not yet: unwind data for the lowered functions (M3), `aasm check --json`. Supported targets: Windows x64. Next action: M3, AA-3.1.
