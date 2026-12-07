@@ -220,7 +220,7 @@ M3's delta (AA-3.1). Which physical state a call may change, and how a function'
 - **CLOB-2.** A `#clobber` names only members of its convention's volatile set (E0720). A function therefore never changes a register its convention keeps, and every caller outside AntiASM, which knows only the convention, stays right.
 - **CLOB-3.** For a function with a body, these count as changed: the registers its results come back in, `flags` (every body changes them), every register an L0 block of it writes or lists in `clobber` (`ymm.hi` and `zmm.hi` included), and the clobbers of every function it calls, as their contracts give them. One of these that is volatile and outside its `#clobber` is rejected (E0712). One that the convention keeps (an L0 block that writes RBX) is saved in the prologue and restored before each `ret`, as the convention asks of every function. The registers the tool picks for the function's own values are its own choice: it restores, before each `ret`, any of them outside `#clobber`.
 - **CLOB-4.** A function with `---` is not checked here: the tool relies on its `#clobber` as written, and the object that defines it must keep it.
-- **CLOB-5.** Clobbers change speed, never meaning. In L1 every virtual register keeps its value across every call (EFF-5): the tool keeps the values live across a call out of the callee's clobbers, or saves them around it. A narrower `#clobber` only lets it save less. The interpreter has no physical registers, so CLOB-1 to CLOB-4 are tested natively.
+- **CLOB-5.** Clobbers change speed, never meaning. In L1 every virtual register keeps its value across every call (EFF-5): the tool keeps the values live across a call out of the callee's clobbers, or saves them around it. A narrower `#clobber` only lets it save less. The interpreter has no physical registers, so CLOB-1 and CLOB-3 are tested natively and by the checker, CLOB-2 by the checker alone (E0720), and CLOB-4 not here: the object that defines the function keeps its `#clobber` where it is built.
 
 ## Floating point
 
@@ -369,7 +369,8 @@ The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`
 | CF-5 | `opt.keeps-endless-loop` | AA-7.3 |
 | CF-5, ERR-8 | `interp.err.step-budget`: a loop with no exit ends as `budget` at the limit set | AA-3.9 |
 | CF-6 | `ir.unreachable-checked`: a type mistake on a line no path reaches is reported, and the line gives no E0524 or E0707 | AA-3.2 |
-| CF-7, CF-8 | `diag-E0305` (a jump from L1 into an L0 block), `diag-E0604` (a jump to a register) | AA-3.2 |
+| CF-7 | `interp.cf.jump-effects`: a taken and an untaken jump of each condition leave every register, `flags` and memory as they were, and a jump whose operand the line before it changed reads the new value once | AA-3.9 |
+| CF-8 | `diag-E0305` (a jump from L1 into an L0 block), `diag-E0604` (a jump to a register) | AA-3.2 |
 | CF-8 | `diag-E0410` (a jump from an L0 block to a label outside it) | AA-8.7 |
 | CF-1 to CF-8 | `native.random.seeds`: the random programs have loops, joins and unreachable lines | AA-3.8 |
 | MEM-10 | `diag-E0530`: an arithmetic source, a compare, a call argument and a copy from memory to memory | AA-3.3 |
@@ -384,6 +385,9 @@ The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`
 | CALL-4 | `interp.call.trap-in-callee`: no destination written, the trap's function is the callee | AA-3.9 |
 | CALL-6 | `native.import-calls`: a program built by `aasm build` calls kernel32 through its import table (formats.md), CreateFileA with seven parameters on a path that does not exist, and its result is checked against the one written in the test. D23 refuses a call to a function written with `---`, which an import is not | AA-3.4 |
 | CALL-7 | `diag-E0710`, `diag-E0711` | AA-3.4 |
+| CALL-9 | `syntax.diagnostics` (e0212: a call in an L0 block) | AA-2.1 |
+| CALL-9 | `diag-E0604`: a call through a register, one of type `ptr` added to the case of a `u32` | AA-2.3, AA-3.4 |
+| CALL-9 | none for tail calls and variadic imports: a `call` then `ret` is two lines CALL-1 and CALL-2 already test, and the import grammar has no way to write a variable number of arguments | |
 | CALL-8 | `native.call.stack-arguments`: five, six and seven parameters, native against the interpreter | AA-3.4 |
 | CLOB-1, CLOB-3, CLOB-5 | `native.clobber-kept`: every register outside a callee's `#clobber` holds its value after the call, the fixture `clobbers` and the convention's own set | AA-3.4 |
 | CLOB-2 | `diag-E0720` | AA-3.4 |
