@@ -1,0 +1,20 @@
+module unreachable
+
+// No path reaches the add: its type mistake is still reported (CF-6).
+typed :: fn(a: u32, b: u64) -> (r: u32) {
+	mov r, a
+	ret
+	add.wrap r, b
+}
+
+// No path reaches the lines after the jmp or the ret: x is read there before
+// any write, and the last runs on to the }, yet neither is E0524 or E0707.
+clean :: fn(a: u32) -> (r: u32) [x: u32] {
+	mov r, a
+	jmp .out
+	add.wrap r, x
+	mov x, r
+.out:
+	ret
+	sub.wrap r, x
+}

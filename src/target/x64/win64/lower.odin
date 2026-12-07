@@ -140,6 +140,10 @@ signature :: proc(found: ^[dynamic]syntax.Diagnostic, f: ir.Function) {
 	}
 }
 
+// The operations of the IR this lowering takes: those of M2's slice.
+@(private = "file")
+LOWERED :: bit_set[ir.Op]{.Mov, .Add, .Sub, .Call, .Ret}
+
 @(private = "file")
 later :: proc(found: ^[dynamic]syntax.Diagnostic, construct: string, span: ir.Span) {
 	append(found, syntax.diagnostic(.E0905, span, {{"construct", construct}}))
@@ -161,6 +165,13 @@ Lowering :: struct {
 function :: proc(found: ^[dynamic]syntax.Diagnostic, m: ir.Module, index: int, passable: []bool) -> (out: Function, ok: bool) {
 	f := m.functions[index]
 	l := Lowering{module = m, function = f, span = f.span}
+	// The operations M3 adds to the IR are lowered by its x64 stories; a
+	// body that has one is E0905 until then (D20).
+	for ins in f.body {
+		if ins.op in LOWERED { continue }
+		later(found, fmt.aprintf("%s in the Win64 lowering", ir.mnemonic(ins)), ins.span)
+		return
+	}
 	for ins in f.body {
 		if ins.op != .Call { continue }
 		if !passable[ins.callee] { return }
@@ -235,7 +246,7 @@ allocate :: proc(found: ^[dynamic]syntax.Diagnostic, l: ^Lowering) -> bool {
 @(private = "file")
 instruction :: proc(l: ^Lowering, ins: ir.Instruction) {
 	f := l.function
-	switch ins.op {
+	#partial switch ins.op {
 	case .Mov:
 		d := ins.dests[0].reg
 		bits := width(f.registers[d].type)
@@ -301,7 +312,7 @@ emit :: proc(l: ^Lowering, op: Op) {
 // ptr.
 width :: proc(t: ir.Type) -> int {
 	if t == .Ptr { return 64 }
-	return int(ir.INTEGER_BITS[t])
+	return int(ir.TYPE_BITS[t])
 }
 
 // The register of the same number as the 64-bit register r, bits wide: the

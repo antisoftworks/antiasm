@@ -1,0 +1,66 @@
+m3.aasm:6:6: error E0508: suffix .trap says nothing here
+6 |     div.trap r, 2
+  |         ^^^^
+fix: delete 6:5-6:10
+6 |     div.trap r, 2
+  |        -----
+m3.aasm:7:6: error E0508: suffix .wrap says nothing here
+7 |     rem.wrap r, 2
+  |         ^^^^
+fix: delete 7:5-7:10
+7 |     rem.wrap r, 2
+  |        -----
+m3.aasm:8:6: error E0508: suffix .wrap says nothing here
+8 |     and.wrap r, 1
+  |         ^^^^
+fix: delete 8:5-8:10
+8 |     and.wrap r, 1
+  |        -----
+m3.aasm:9:6: error E0508: suffix .u32 says nothing here
+9 |     not.u32 r
+  |         ^^^
+fix: delete 9:5-9:9
+9 |     not.u32 r
+  |        ----
+m3.aasm:10:6: error E0508: suffix .wrap says nothing here
+10 |     shl.wrap r, 1
+   |         ^^^^
+fix: delete 10:5-10:10
+10 |     shl.wrap r, 1
+   |        -----
+m3.aasm:11:8: error E0508: suffix .u32 says nothing here
+11 |     movzx.u32 r, c
+   |           ^^^
+fix: delete 11:7-11:11
+11 |     movzx.u32 r, c
+   |          ----
+m3.aasm:12:7: error E0508: suffix .u8 says nothing here
+12 |     sete.u8 c, r, a
+   |          ^^
+fix: delete 12:6-12:9
+12 |     sete.u8 c, r, a
+   |         ---
+m3.aasm:13:5: error E0508: suffix .u32 says nothing here
+13 |     jz.u32 r, .out
+   |        ^^^
+fix: delete 13:4-13:8
+13 |     jz.u32 r, .out
+   |       ----
+m3.aasm:14:5: error E0508: suffix .wrap says nothing here
+14 |     jb.wrap r, a, .out
+   |        ^^^^
+fix: delete 14:4-14:9
+14 |     jb.wrap r, a, .out
+   |       -----
+m3.aasm:15:6: error E0508: suffix .near says nothing here
+15 |     jmp.near .out
+   |         ^^^^
+fix: delete 15:5-15:10
+15 |     jmp.near .out
+   |        -----
+m3.aasm:17:7: error E0508: suffix .now says nothing here
+17 |     trap.now
+   |          ^^^
+fix: delete 17:6-17:10
+17 |     trap.now
+   |         ----

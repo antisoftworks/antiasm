@@ -1,0 +1,6 @@
+width.aasm:4:10: error E0519: bitcast needs one width: r is u64, a is u32
+4 |     bitcast r, a
+  |             ^^^^
+width.aasm:5:10: error E0519: bitcast needs one width: y is f32, x is f64
+5 |     bitcast y, x
+  |             ^^^^

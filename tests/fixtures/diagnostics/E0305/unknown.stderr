@@ -1,0 +1,13 @@
+unknown.aasm:5:8: error E0305: unknown label .inside
+5 |     jz n, .inside
+  |           ^^^^^^^
+unknown.aasm:20:9: error E0305: unknown label .lopo
+20 |     jnz n, .lopo
+   |            ^^^^^
+maybe: replace 20:9-20:14 with ".loop"
+20 |     jnz n, .loop
+   |            +++++
+unknown.aasm:21:9: error E0305: unknown label .nowhere
+21 |     jnz s, .nowhere
+   |            ^^^^^^^^
+note: unknown.aasm:22:8: used 1 more time in typo

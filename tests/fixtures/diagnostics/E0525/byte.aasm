@@ -1,0 +1,8 @@
+module byte
+
+f :: fn(a: u64, b: u64) -> (r: u32, c: u8) {
+	setb r, a, b
+	setb c, a, b
+	mov r, 0
+	ret
+}

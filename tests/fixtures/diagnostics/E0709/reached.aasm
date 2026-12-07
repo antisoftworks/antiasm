@@ -1,0 +1,28 @@
+module reached
+
+anything :: fn(p: ptr) ---
+
+// A call no path reaches writes nothing (CF-6): quiet writes nothing, and
+// sealed may call it under #writes none.
+quiet :: fn(p: ptr) {
+	ret
+	call anything(p)
+}
+
+sealed :: fn(p: ptr)
+	#writes none
+	{
+	call quiet(p)
+	jmp .out
+	call anything(p)
+.out:
+	ret
+}
+
+// A call a path reaches is held to the contract.
+open :: fn(p: ptr)
+	#writes none
+	{
+	call anything(p)
+	ret
+}

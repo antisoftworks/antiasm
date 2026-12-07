@@ -290,7 +290,7 @@ Every rule above has the tests below. A name is what `aasm test` will run (`inte
 | INT-4 | `diag-E0502` (neg of an unsigned type) | AA-3.2 |
 | INT-5 | `interp.int.bitwise` | AA-3.9 |
 | INT-6 | `interp.int.lea-wraps` | AA-3.9 |
-| INT-6 | `diag-E0512` (displacement out of range) | AA-3.2 |
+| INT-6 | `diag-E0512` (displacement out of range) | AA-3.3 |
 | EXT-1 | `interp.ext.movzx`, register and memory forms | AA-3.9 |
 | EXT-2 | `interp.ext.movsx`, register and memory forms | AA-3.9 |
 | EXT-3 | `interp.ext.trunc`, `interp.ext.checked-narrowing` (the example) | AA-3.9 |
@@ -324,7 +324,7 @@ Every rule above has the tests below. A name is what `aasm test` will run (`inte
 | MEM-2 | `interp.mem.gap-between-regions`: reading one byte past a data declaration is `memory` | AA-3.9 |
 | MEM-3 | `interp.mem.widths`: every type loaded and stored | AA-3.9 |
 | MEM-4, MEM-7 | `interp.mem.out-of-region`: past the end of data, a slot after its call returned, a store to `rodata` through a `ptr` | AA-3.9 |
-| MEM-7 | `diag-E0527` | AA-3.2 |
+| MEM-7 | `diag-E0527` | AA-3.3 |
 | MEM-7 | the access-violation fault report fixture | AA-6.2 |
 | MEM-6 | `interp.mem.slot-uninit` | AA-3.9 |
 | MEM-8, ALI-2 | `opt.keeps-memory-order` | AA-7.3 |

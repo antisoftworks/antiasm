@@ -1,0 +1,8 @@
+module narrower
+
+f :: fn(a: u32, b: u16) -> (r: u32, h: u16) {
+	trunc r, a
+	trunc r, b
+	trunc h, a
+	ret
+}

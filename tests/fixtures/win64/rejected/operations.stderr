@@ -1,0 +1,6 @@
+operations.aasm:8:2: error E0905: jg in the Win64 lowering is not supported by this aasm yet
+8 |     jg a, 0, .done
+  |     ^^^^^^^^^^^^^^
+operations.aasm:16:2: error E0905: xor in the Win64 lowering is not supported by this aasm yet
+16 |     xor r, a
+   |     ^^^^^^^^

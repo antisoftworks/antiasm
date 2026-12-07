@@ -22,6 +22,29 @@ add_interp_tests :: proc(suite: ^Suite) {
 	add(suite, "interp.call.results", test_interp_call_results)
 	add(suite, "interp.call.unmodelled", test_interp_unmodelled)
 	add(suite, "interp.err.stack-depth", test_interp_stack_depth)
+	add(suite, "interp.m3-ops-unmodelled", test_interp_m3_ops)
+}
+
+// Until AA-3.9 runs them, a run that reaches an operation M3 added to the IR
+// ends as unmodelled at that operation, with no callee: never a wrong
+// result. The operations before it have run.
+@(private = "file")
+test_interp_m3_ops :: proc(t: ^T) {
+	m, source, ok := checked(t, "ir", "flow.aasm")
+	if !ok { return }
+	for name in ([]string{"sign", "every_op", "spin"}) {
+		f := function(m, name)
+		outcome := interp.run(m, f, {1, 2, 3})
+		defer interp.destroy(outcome)
+		u, is_unmodelled := outcome.(interp.Unmodelled)
+		if !expect(t, is_unmodelled, "%s: %v, want unmodelled", name, outcome) { continue }
+		at := m.functions[f].body[u.instruction]
+		expect(t, u.callee == -1 && u.function == f && at.op not_in bit_set[ir.Op]{.Mov, .Add, .Sub, .Call, .Ret}, "%s is unmodelled at %v", name, u)
+		for ins in m.functions[f].body[:u.instruction] {
+			expect(t, ins.op in bit_set[ir.Op]{.Mov, .Add, .Sub}, "%s ran %v before it", name, ins.op)
+		}
+		expect(t, source[u.span.start:u.span.end] == source[at.span.start:at.span.end], "%s: unmodelled at %q", name, source[u.span.start:u.span.end])
+	}
 }
 
 // The module of a fixture, which must check with no diagnostic.
@@ -112,7 +135,7 @@ test_interp_arithmetic :: proc(t: ^T) {
 		source := fmt.tprintf("module arithmetic\n\nf :: fn(a: %s, b: %s) -> (r: %s) {{\n\tmov r, a\n\t%s.%s r, b\n\tret\n}}\n", name, name, name, op, policy)
 		m, diagnostics := ir.check(source, context.temp_allocator)
 		if !expect(t, len(diagnostics) == 0, "%s:\n%s", name, rendered("arithmetic.aasm", source, diagnostics)) { continue }
-		n := ir.INTEGER_BITS[type]
+		n := ir.TYPE_BITS[type]
 		mask := ~u64(0) >> (64 - n)
 		top := u64(1) << (n - 1)
 		values := boundary_values(n)

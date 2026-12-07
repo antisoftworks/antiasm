@@ -1,0 +1,24 @@
+label.aasm:13:6: error E0604: n is u64, but a label is needed here
+13 |     jmp n
+   |         ^
+label.aasm:14:8: error E0604: STEP is u64, but a label is needed here
+14 |     jz r, STEP
+   |           ^^^^
+label.aasm:15:9: error E0604: target is a function, but a label is needed here
+15 |     jnz r, target
+   |            ^^^^^^
+label.aasm:16:11: error E0604: 4 is an immediate, but a label is needed here
+16 |     jb r, n, 4
+   |              ^
+label.aasm:17:6: error E0604: [p] is a memory operand, but a label is needed here
+17 |     jmp [p]
+   |         ^^^
+label.aasm:18:6: error E0604: &target is an address, but a label is needed here
+18 |     jmp &target
+   |         ^^^^^^^
+label.aasm:19:6: error E0604: nil is a ptr, but a label is needed here
+19 |     jmp nil
+   |         ^^^
+label.aasm:20:9: error E0604: .done is a label, but u64 is needed here
+20 |     mov r, .done
+   |            ^^^^^

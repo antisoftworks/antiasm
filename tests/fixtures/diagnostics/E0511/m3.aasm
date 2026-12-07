@@ -1,0 +1,14 @@
+module m3
+
+f :: fn(a: u64) -> (r: u64) [c: u8] {
+	mov r, a
+	neg.wrap
+	shl r
+	movzx r
+	jmp
+	jz a
+	jb a, r
+	sete c, a
+	trap r
+	ret
+}

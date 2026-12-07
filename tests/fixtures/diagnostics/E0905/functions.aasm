@@ -12,19 +12,23 @@ kernel :: fn(a: ptr, n: u64)
 
 body :: fn(p: ptr, x: f32) -> (r: u64, y: f32, q: ptr) [buf: slot [8]u8] {
 	mov r, 0
-.again:
 	mov r, [p]
 	mov [p], r
 	add.wrap r, [p]
 	mov q, &table
-	mov q, .again
 	mov y, 1.0
-	mul.wrap r, 3
+	lea q, [p + 8]
 	call kernel32.ExitProcess(0)
 	call r, kernel(p, [p])
 	x64 [in r; out r; clobber flags] {
 		add r, 1
 	}
 	mov y, x
+	ret
+}
+
+compare :: fn(p: ptr, a: u64) {
+	je [p], a, .out
+.out:
 	ret
 }

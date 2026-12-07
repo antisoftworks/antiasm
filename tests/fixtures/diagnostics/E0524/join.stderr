@@ -1,0 +1,8 @@
+join.aasm:8:9: error E0524: x is read before it is written on some path
+8 |     mov r, x
+  |            ^
+note: join.aasm:4:1: the path starts here
+join.aasm:33:9: error E0524: last is read before it is written on some path
+33 |     mov r, last
+   |            ^^^^
+note: join.aasm:25:1: the path starts here

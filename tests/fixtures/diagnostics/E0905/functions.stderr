@@ -19,39 +19,36 @@ functions.aasm:10:2: error E0905: #clobber is not supported by this aasm yet
 functions.aasm:13:57: error E0905: a slot is not supported by this aasm yet
 13 | body :: fn(p: ptr, x: f32) -> (r: u64, y: f32, q: ptr) [buf: slot [8]u8] {
    |                                                         ^^^
-functions.aasm:15:1: error E0905: a label is not supported by this aasm yet
-15 | .again:
-   | ^^^^^^
-functions.aasm:16:9: error E0905: a memory operand is not supported by this aasm yet
-16 |     mov r, [p]
+functions.aasm:15:9: error E0905: a memory operand is not supported by this aasm yet
+15 |     mov r, [p]
    |            ^^^
-functions.aasm:17:6: error E0905: a memory operand is not supported by this aasm yet
-17 |     mov [p], r
+functions.aasm:16:6: error E0905: a memory operand is not supported by this aasm yet
+16 |     mov [p], r
    |         ^^^
-functions.aasm:18:14: error E0905: a memory operand is not supported by this aasm yet
-18 |     add.wrap r, [p]
+functions.aasm:17:14: error E0905: a memory operand is not supported by this aasm yet
+17 |     add.wrap r, [p]
    |                 ^^^
-functions.aasm:19:9: error E0905: an address is not supported by this aasm yet
-19 |     mov q, &table
+functions.aasm:18:9: error E0905: an address is not supported by this aasm yet
+18 |     mov q, &table
    |            ^^^^^^
-functions.aasm:20:9: error E0905: a label is not supported by this aasm yet
-20 |     mov q, .again
-   |            ^^^^^^
-functions.aasm:21:9: error E0905: an immediate of type f32 is not supported by this aasm yet
-21 |     mov y, 1.0
+functions.aasm:19:9: error E0905: an immediate of type f32 is not supported by this aasm yet
+19 |     mov y, 1.0
    |            ^^^
-functions.aasm:22:2: error E0905: mul is not supported by this aasm yet
-22 |     mul.wrap r, 3
+functions.aasm:20:2: error E0905: lea is not supported by this aasm yet
+20 |     lea q, [p + 8]
    |     ^^^
-functions.aasm:23:7: error E0905: a call through a module or an import is not supported by this aasm yet
-23 |     call kernel32.ExitProcess(0)
+functions.aasm:21:7: error E0905: a call through a module or an import is not supported by this aasm yet
+21 |     call kernel32.ExitProcess(0)
    |          ^^^^^^^^^^^^^^^^^^^^
-functions.aasm:24:2: error E0704: kernel gives 0 results, 1 destinations given
-24 |     call r, kernel(p, [p])
+functions.aasm:22:2: error E0704: kernel gives 0 results, 1 destinations given
+22 |     call r, kernel(p, [p])
    |     ^^^^^^^^^^^^^^^^^^^^^^
-functions.aasm:24:20: error E0905: a memory operand is not supported by this aasm yet
-24 |     call r, kernel(p, [p])
+functions.aasm:22:20: error E0905: a memory operand is not supported by this aasm yet
+22 |     call r, kernel(p, [p])
    |                       ^^^
-functions.aasm:25:2: error E0905: an x64 block is not supported by this aasm yet
-25 |     x64 [in r; out r; clobber flags] {
+functions.aasm:23:2: error E0905: an x64 block is not supported by this aasm yet
+23 |     x64 [in r; out r; clobber flags] {
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+functions.aasm:31:5: error E0905: a memory operand is not supported by this aasm yet
+31 |     je [p], a, .out
+   |        ^^^

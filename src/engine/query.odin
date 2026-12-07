@@ -95,7 +95,7 @@ names :: proc(m: ir.Module, allocator := context.allocator) -> string {
 @(private = "file")
 number :: proc(type: ir.Type, bits: u64) -> string {
 	if !ir.is_signed(type) { return fmt.aprintf("%d", bits) }
-	shift := 64 - ir.INTEGER_BITS[type]
+	shift := 64 - ir.TYPE_BITS[type]
 	return fmt.aprintf("%d", i64(bits << shift) >> shift)
 }
 

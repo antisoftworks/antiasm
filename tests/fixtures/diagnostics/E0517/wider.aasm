@@ -1,0 +1,10 @@
+module wider
+
+f :: fn(a: u32, b: u64, c: i8) -> (r: u32, s: i64) {
+	movzx r, a
+	movzx r, b
+	movsx r, 5
+	movsx s, c
+	movzx s, a
+	ret
+}

@@ -1,0 +1,9 @@
+flow.aasm:5:5: error E0301: unknown name x
+5 |     jb x, a, .out
+  |        ^
+flow.aasm:6:13: error E0301: unknown name y
+6 |     setb r, a, y
+  |                ^
+flow.aasm:7:6: error E0301: unknown name out
+7 |     jmp out
+  |         ^^^

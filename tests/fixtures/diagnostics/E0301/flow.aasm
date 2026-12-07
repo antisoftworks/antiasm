@@ -1,0 +1,10 @@
+module flow
+
+// Unknown names in a compare and in a jump: a label is written with its dot.
+f :: fn(a: u64) -> (r: u8) {
+	jb x, a, .out
+	setb r, a, y
+	jmp out
+.out:
+	ret
+}

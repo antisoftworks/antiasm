@@ -1,0 +1,8 @@
+module m3
+
+f :: fn(a: i32) -> (r: i32) {
+	mov r, a
+	mul r, 3
+	neg r
+	ret
+}

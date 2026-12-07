@@ -1,0 +1,6 @@
+narrower.aasm:4:8: error E0518: trunc needs r narrower than a
+4 |     trunc r, a
+  |           ^^^^
+narrower.aasm:5:8: error E0518: trunc needs r narrower than b
+5 |     trunc r, b
+  |           ^^^^

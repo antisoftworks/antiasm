@@ -1,0 +1,17 @@
+module join
+
+// r is written on one path of two to ret.
+partial :: fn(a: u32) -> (r: u32) {
+	jz a, .out
+	mov r, a
+.out:
+	ret
+}
+
+// Written on no path to either ret, r is reported once.
+twice :: fn(a: u32) -> (r: u32) {
+	jz a, .other
+	ret
+.other:
+	ret
+}

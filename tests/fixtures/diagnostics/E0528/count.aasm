@@ -1,0 +1,14 @@
+module count
+
+WIDTH :: u64 64
+
+f :: fn(a: u64, b: u8, c: i64, n: u8) -> (r: u64) {
+	mov r, a
+	shl r, 64
+	shr b, 8
+	sar c, -1
+	shl r, WIDTH
+	rol r, 63
+	ror r, n
+	ret
+}

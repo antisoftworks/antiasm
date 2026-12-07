@@ -1,0 +1,21 @@
+module m3
+
+// neg takes signed types only (INT-4); movzx, movsx and trunc integers only,
+// so a ptr changes type only through bitcast (EXT-5).
+ops :: fn(u: u32, p: ptr, x: f64, k: i32, v: v128) -> (r: u64, f: f32, c: u8) {
+	neg.wrap u
+	movzx r, p
+	not x
+	neg.trap x
+	shl x, 1
+	shl r, f
+	movzx f, u
+	trunc u, x
+	bitcast f, k
+	bitcast v, v
+	jz x, .out
+	setb c, f, f
+	mov r, 0
+.out:
+	ret
+}

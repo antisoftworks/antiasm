@@ -1,0 +1,24 @@
+m3.aasm:5:2: error E0511: neg takes 1 operands, 0 given
+5 |     neg.wrap
+  |     ^^^^^^^^
+m3.aasm:6:2: error E0511: shl takes 2 operands, 1 given
+6 |     shl r
+  |     ^^^^^
+m3.aasm:7:2: error E0511: movzx takes 2 operands, 1 given
+7 |     movzx r
+  |     ^^^^^^^
+m3.aasm:8:2: error E0511: jmp takes 1 operands, 0 given
+8 |     jmp
+  |     ^^^
+m3.aasm:9:2: error E0511: jz takes 2 operands, 1 given
+9 |     jz a
+  |     ^^^^
+m3.aasm:10:2: error E0511: jb takes 3 operands, 2 given
+10 |     jb a, r
+   |     ^^^^^^^
+m3.aasm:11:2: error E0511: sete takes 3 operands, 2 given
+11 |     sete c, a
+   |     ^^^^^^^^^
+m3.aasm:12:2: error E0511: trap takes 0 operands, 1 given
+12 |     trap r
+   |     ^^^^^^

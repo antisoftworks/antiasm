@@ -1,0 +1,18 @@
+signedness.aasm:4:5: error E0503: jb compares unsigned values, but a is i32
+4 |     jb a, 0, .out
+  |        ^
+maybe: replace 4:2-4:4 with "jl"
+4 |     jl a, 0, .out
+  |     ++
+signedness.aasm:5:11: error E0503: setge compares signed values, but b is u32
+5 |     setge r, b, 1
+  |              ^
+maybe: replace 5:2-5:7 with "setae"
+5 |     setae r, b, 1
+  |     +++++
+signedness.aasm:6:5: error E0503: jl compares signed values, but p is ptr
+6 |     jl p, nil, .out
+  |        ^
+maybe: replace 6:2-6:4 with "jb"
+6 |     jb p, nil, .out
+  |     ++

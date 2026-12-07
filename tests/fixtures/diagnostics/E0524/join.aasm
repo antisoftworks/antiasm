@@ -1,0 +1,35 @@
+module join
+
+// x is written on one path of two into .join: read there, it is E0524.
+one :: fn(a: u32) -> (r: u32) [x: u32] {
+	jz a, .join
+	mov x, a
+.join:
+	mov r, x
+	ret
+}
+
+// y is written on both paths into .join: read there, it has a value.
+both :: fn(a: u32) -> (r: u32) [y: u32] {
+	jz a, .zero
+	mov y, a
+	jmp .join
+.zero:
+	mov y, 1
+.join:
+	mov r, y
+	ret
+}
+
+// last is written in a loop that may run no time, so not after it.
+loop :: fn(n: u32) -> (r: u32) [i: u32, last: u32] {
+	mov i, n
+.top:
+	jz i, .done
+	mov last, i
+	sub.wrap i, 1
+	jmp .top
+.done:
+	mov r, last
+	ret
+}

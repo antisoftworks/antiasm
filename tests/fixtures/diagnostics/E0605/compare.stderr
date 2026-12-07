@@ -1,0 +1,12 @@
+compare.aasm:5:8: error E0605: integer literal where ptr is needed
+5 |     je p, 0, .out
+  |           ^
+compare.aasm:6:9: error E0605: nil literal where u64 is needed
+6 |     jne a, nil, .out
+  |            ^^^
+compare.aasm:8:11: error E0605: nil literal where u64 is needed
+8 |     movzx a, nil
+  |              ^^^
+compare.aasm:9:9: error E0605: float literal where u64 is needed
+9 |     shl a, 1.5
+  |            ^^^

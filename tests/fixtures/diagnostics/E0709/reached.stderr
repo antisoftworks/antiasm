@@ -1,0 +1,4 @@
+reached.aasm:26:2: error E0709: open writes any, outside its #writes
+26 |     call anything(p)
+   |     ^^^^^^^^^^^^^^^^
+note: reached.aasm:24:2: #writes is here

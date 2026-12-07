@@ -1,0 +1,12 @@
+count.aasm:7:9: error E0528: shift count 64 is not below 64, the width of u64
+7 |     shl r, 64
+  |            ^^
+count.aasm:8:9: error E0528: shift count 8 is not below 8, the width of u8
+8 |     shr b, 8
+  |            ^
+count.aasm:9:9: error E0528: shift count -1 (18446744073709551615 as unsigned) is not below 64, the width of i64
+9 |     sar c, -1
+  |            ^^
+count.aasm:10:9: error E0528: shift count WIDTH (64 as unsigned) is not below 64, the width of u64
+10 |     shl r, WIDTH
+   |            ^^^^^
