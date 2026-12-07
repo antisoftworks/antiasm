@@ -1,6 +1,6 @@
 # The AntiASM language, grammar v0
 
-This is grammar v0 of the language, for the first slices (M2 and M3). It covers the syntax, the one canonical layout that `aasm fmt` produces, and the reserved words. What the operations mean (wraparound, extension, shifts, division, flags, memory, FP, errors) is in docs/semantics.md (AA-1.4). The diagnostics and their codes are in docs/diagnostics.md (AA-1.3). M3's delta (AA-3.1) adds the sections on control flow, memory operands, calls and clobbers, with their examples; it changes no rule of the grammar.
+This is grammar v0 of the language, for the first slices (M2 and M3). It covers the syntax, the one canonical layout that `aasm fmt` produces, and the reserved words. What the operations mean (wraparound, extension, shifts, division, flags, memory, FP, errors) is in docs/semantics.md (AA-1.4). The diagnostics and their codes are in docs/diagnostics.md (AA-1.3). M3's delta (AA-3.1) adds the sections on control flow, memory operands, calls and clobbers, with their examples. It changes one rule of the grammar: in an L0 block a register pinned by `out` or `scratch` is declared by its binding, so `clobber` no longer lists it and listing it again is E0422 (L0 blocks, D24).
 
 The syntax is mockup A, "Lines" (docs/mockups/syntax/a-lines.html), picked at the M1 gate (D14). Declarations take Odin's shape. Lines are in Intel order, destination first. Typed virtual registers are declared once, and an L0 target block is written with the same kind of line inside `x64 [...] { }`.
 
