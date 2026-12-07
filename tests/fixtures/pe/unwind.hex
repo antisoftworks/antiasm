@@ -1,0 +1,154 @@
+# A Windows x64 console program whose entry stub (src/target/x64/win64,
+# entry.odin) calls a main that returns 42 and passes it to
+# kernel32!ExitProcess, with the stub's unwind data in .xdata and .pdata:
+# every byte of the image the PE writer gives (src/format/pe), as Microsoft's
+# "PE Format" and "x64 exception handling" name the fields. File alignment
+# 0x200, section alignment 0x1000, image base 0x140000000. Only the code,
+# .rdata's end and the fields that say where they are differ from exit-42.
+#
+# Lines "## at OFFSET" say where the next byte is; "## fill BYTE to OFFSET"
+# repeats BYTE up to OFFSET.
+
+# IMAGE_DOS_HEADER: an MS-DOS program of 0x80 bytes, header and stub
+4D 5A         # e_magic "MZ"
+80 00         # e_cblp: 0x80 bytes in the last page
+01 00         # e_cp: one page
+00 00         # e_crlc: no relocations
+04 00         # e_cparhdr: a header of 4 paragraphs
+10 00         # e_minalloc: 0x10 paragraphs more, for the stack
+FF FF         # e_maxalloc
+00 00         # e_ss
+00 01         # e_sp 0x100
+00 00         # e_csum
+00 00 00 00   # e_ip, e_cs
+40 00         # e_lfarlc: the relocation table would start after the header
+00 00         # e_ovno
+00 00 00 00 00 00 00 00   # e_res
+00 00 00 00   # e_oemid, e_oeminfo
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # e_res2
+80 00 00 00   # e_lfanew: the PE headers at 0x80
+## at 0x40
+# The stub, 8086 code
+0E            # push cs
+1F            # pop ds
+BA 0E 00      # mov dx, 0x000E: the text below
+B4 09         # mov ah, 9: print it
+CD 21         # int 0x21
+B8 01 4C      # mov ax, 0x4C01: exit with 1
+CD 21         # int 0x21
+54 68 69 73 20 70 72 6F 67 72 61 6D 20 63 61 6E 6E 6F 74 20   # "This program cannot "
+62 65 20 72 75 6E 20 69 6E 20 44 4F 53 20 6D 6F 64 65 2E      # "be run in DOS mode."
+0D 0D 0A 24   # "\r\r\n$"
+## fill 00 to 0x80
+
+50 45 00 00   # "PE\0\0"
+# IMAGE_FILE_HEADER
+64 86         # Machine: AMD64
+02 00         # NumberOfSections
+00 00 00 00   # TimeDateStamp: none, so two builds are the same
+00 00 00 00   # PointerToSymbolTable
+00 00 00 00   # NumberOfSymbols
+F0 00         # SizeOfOptionalHeader: 240
+22 00         # Characteristics: EXECUTABLE_IMAGE, LARGE_ADDRESS_AWARE
+
+## at 0x98
+# IMAGE_OPTIONAL_HEADER64
+0B 02         # Magic: PE32+
+00 00         # Major and MinorLinkerVersion
+00 02 00 00   # SizeOfCode: .text in the file
+00 02 00 00   # SizeOfInitializedData: .rdata in the file
+00 00 00 00   # SizeOfUninitializedData
+00 10 00 00   # AddressOfEntryPoint: .text+0
+00 10 00 00   # BaseOfCode
+00 00 00 40 01 00 00 00   # ImageBase 0x140000000
+00 10 00 00   # SectionAlignment
+00 02 00 00   # FileAlignment
+06 00 00 00   # Major and MinorOperatingSystemVersion 6.0
+00 00 00 00   # Major and MinorImageVersion
+06 00 00 00   # Major and MinorSubsystemVersion 6.0
+00 00 00 00   # Win32VersionValue
+00 30 00 00   # SizeOfImage: headers, .text and .rdata, a page each
+00 02 00 00   # SizeOfHeaders
+## at 0xD8
+5A 6D 00 00   # CheckSum, as Windows' CheckSumMappedFile gives it
+03 00         # Subsystem: WINDOWS_CUI
+60 81         # DllCharacteristics: HIGH_ENTROPY_VA, DYNAMIC_BASE, NX_COMPAT, TERMINAL_SERVER_AWARE
+00 00 10 00 00 00 00 00   # SizeOfStackReserve
+00 10 00 00 00 00 00 00   # SizeOfStackCommit
+00 00 10 00 00 00 00 00   # SizeOfHeapReserve
+00 10 00 00 00 00 00 00   # SizeOfHeapCommit
+00 00 00 00   # LoaderFlags
+10 00 00 00   # NumberOfRvaAndSizes
+00 00 00 00 00 00 00 00   # export directory
+10 20 00 00 28 00 00 00   # import directory: .rdata+0x10, two descriptors
+00 00 00 00 00 00 00 00   # resource directory
+6C 20 00 00 0C 00 00 00   # exception directory: .pdata at .rdata+0x6C, one RUNTIME_FUNCTION
+## fill 00 to 0x168
+00 20 00 00 10 00 00 00   # import address table: .rdata+0, two slots
+## fill 00 to 0x188
+
+# IMAGE_SECTION_HEADER .text
+2E 74 65 78 74 00 00 00   # Name
+19 00 00 00   # VirtualSize: the 25 bytes of code
+00 10 00 00   # VirtualAddress
+00 02 00 00   # SizeOfRawData
+00 02 00 00   # PointerToRawData
+00 00 00 00 00 00 00 00 00 00 00 00   # relocations and line numbers: none
+20 00 00 60   # Characteristics: CNT_CODE, MEM_EXECUTE, MEM_READ
+# IMAGE_SECTION_HEADER .rdata
+2E 72 64 61 74 61 00 00   # Name
+78 00 00 00   # VirtualSize: the import tables, .xdata and .pdata
+00 20 00 00   # VirtualAddress
+00 02 00 00   # SizeOfRawData
+00 04 00 00   # PointerToRawData
+00 00 00 00 00 00 00 00 00 00 00 00   # relocations and line numbers: none
+40 00 00 40   # Characteristics: CNT_INITIALIZED_DATA, MEM_READ
+## fill 00 to 0x200
+
+# .text, at RVA 0x1000
+# The entry stub, 0x1000 to 0x1013
+48 83 EC 28           # sub rsp, 40: the shadow space, rsp 16-byte aligned at the calls
+E8 0A 00 00 00        # call 0x1013: main, from 0x1009
+89 C1                 # mov ecx, eax: main's u32 is the exit code
+FF 15 EF 0F 00 00     # call [rip + 0xFEF]: the slot at 0x2000, from 0x1011
+0F 0B                 # ud2: ExitProcess does not return
+# main, at 0x1013
+B8 2A 00 00 00        # mov eax, 42
+C3                    # ret
+## fill 00 to 0x400
+
+# .rdata, at RVA 0x2000
+# The import address table: kernel32.dll's one slot and its zero
+48 20 00 00 00 00 00 00   # ExitProcess: its hint and name at 0x2048 until loaded
+00 00 00 00 00 00 00 00
+## at 0x410
+# The import directory: kernel32.dll, then the zero descriptor
+38 20 00 00   # OriginalFirstThunk: the lookup table at 0x2038
+00 00 00 00   # TimeDateStamp
+00 00 00 00   # ForwarderChain
+56 20 00 00   # Name: "kernel32.dll" at 0x2056
+00 20 00 00   # FirstThunk: the address table at 0x2000
+## fill 00 to 0x438
+# The lookup table, the same as the address table
+48 20 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+## at 0x448
+00 00                                  # hint 0: the name is looked up
+45 78 69 74 50 72 6F 63 65 73 73 00    # "ExitProcess"
+## at 0x456
+6B 65 72 6E 65 6C 33 32 2E 64 6C 6C 00 # "kernel32.dll"
+## at 0x463
+00            # to the next multiple of 4
+# .xdata, at 0x2064: the stub's UNWIND_INFO
+01            # Version 1, no flags: no handler
+04            # SizeOfProlog: the 4 bytes of sub rsp, 40
+01            # CountOfCodes
+00            # FrameRegister and FrameOffset: no frame pointer
+04 42         # at 4, UWOP_ALLOC_SMALL (2) of 8 * 4 + 8 = 40 bytes
+00 00         # the codes padded to an even count
+# .pdata, at 0x206C: the stub's RUNTIME_FUNCTION
+00 10 00 00   # BeginAddress 0x1000
+13 10 00 00   # EndAddress 0x1013, where main begins
+64 20 00 00   # UnwindInfoAddress 0x2064
+## at 0x478
+## fill 00 to 0x600

@@ -56,6 +56,24 @@ A `.trap` operation whose result does not fit its type stops the program on the 
 
 `win64.traps` runs every function of tests/fixtures/win64/traps.aasm natively, `add.trap` and `sub.trap` at each integer type, two checks in one function and one with a 64-bit immediate, with operands at and past the edges of each type's range and noise above their width: 3107 runs give the interpreter's result and 943 stop on the UD2 of the operation where the interpreter traps. The test catches the illegal instruction with a vectored exception handler that returns from the function (each is a leaf without a frame); a jump on the wrong flag, or a `ret` in place of the UD2, fails it.
 
+## Entry
+
+`win64.entry` (src/target/x64/win64/entry.odin) gives the code Windows starts a program at, a fixed sequence that `win64.entry` checks against `x64.encode` and `unwind_info`. It calls the module's `#entry` function, which takes nothing and returns a `u32` (language.md), and passes that `u32` to `kernel32!ExitProcess`:
+
+| Bytes | Instruction | |
+|---|---|---|
+| `48 83 EC 28` | `sub rsp, 40` | Windows enters 8 below a multiple of 16; 40 leaves RSP aligned at both calls, with 32 bytes of shadow space |
+| `E8 cd` | `call main` | the rel32 at offset 5, for the image to resolve |
+| `89 C1` | `mov ecx, eax` | the whole `u32` is defined, so no extension is needed |
+| `FF 15 cd` | `call [rip + slot]` | ExitProcess's import slot, the disp32 at offset 0xD |
+| `0F 0B` | `ud2` | ExitProcess does not return; nothing runs past it |
+
+The stub has unwind data: its `sub rsp, 40` is one `UWOP_ALLOC_SMALL`, so a walk of the stack from main goes through the stub to Windows. `win64.entry.runs` builds tests/fixtures/win64/entry.aasm into a program, Windows runs it, and its exit code is main's `0x12345678`, all 32 bits, as the interpreter has it. `win64.entry.lookup` has the loader map the program (`LoadLibraryExW` with `DONT_RESOLVE_DLL_REFERENCES`, which runs nothing of it), and `RtlLookupFunctionEntry` finds the stub's entry from its first, an inner and its last byte, and none in main or past the stub; `RtlVirtualUnwind` then gives the caller's RIP and RSP + 8 from the first byte (before the prologue ran) and RSP + 48 from where main returns to. Without the Exception directory, or with an allocation of 32 in the unwind code, it fails.
+
+## Unwind data
+
+`win64.unwind_info` (unwind.odin) writes the UNWIND_INFO of a prologue given as its steps, each a push of a 64-bit register (`UWOP_PUSH_NONVOL`) or an allocation of 8 to 128 bytes (`UWOP_ALLOC_SMALL`), with the offset where each ends: version 1, no flags, no frame register, the codes last step first and padded to an even count ([x64 exception handling](https://learn.microsoft.com/cpp/build/exception-handling-x64)). These are the prologues the lowering gives. A step the format cannot say (an end not after the one before or past 255, a register narrower than 64 bits, another allocation, no op) gives nothing. `win64.unwind` checks the bytes of four prologues and the eight refusals. Unwind data for the lowered functions, larger allocations (`UWOP_ALLOC_LARGE`) and saved registers in a frame come with M3.
+
 ## Found by the probes (Odin-specific)
 
 1. **256-bit vectors need AVX in the build.** With the default micro-architecture, Odin passes a `#simd[8]f32` vectorcall parameter as two XMM registers, using two positions. With `-microarch:x86-64-v3` it uses one YMM register, which is what Microsoft documents (seen in the generated code, not yet run against non-Odin code). Odin to Odin, both work. To interoperate with MSVC or clang, or with AntiASM's own emitted code, a 256-bit vectorcall interface must be built with AVX enabled.

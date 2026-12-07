@@ -38,11 +38,20 @@ Fixup :: struct {
 	addend: i64,
 }
 
+// The unwind data of one function of the code: its RUNTIME_FUNCTION entry in
+// .pdata, and its UNWIND_INFO in .xdata, which the target made (Windows x64
+// exception handling, learn.microsoft.com/cpp/build/exception-handling-x64).
+Unwind :: struct {
+	begin, end: int, // offsets in the code: the function's first byte and the one after its last
+	info:       []byte, // UNWIND_INFO, a multiple of 4 bytes
+}
+
 Program :: struct {
-	code:    []byte,
-	entry:   int, // an offset in the code
-	imports: []Import,
-	fixups:  []Fixup, // in order of offset, none overlapping
+	code:      []byte,
+	entry:     int, // an offset in the code
+	imports:   []Import,
+	fixups:    []Fixup, // in order of offset, none overlapping
+	functions: []Unwind, // in order of begin, none overlapping
 }
 
 // Why a program cannot be written. A correct program can meet the first
@@ -58,11 +67,14 @@ Error_Kind :: enum u8 {
 	Fixup_Order, // a fixup starts before the end of the one before it
 	Target_Outside, // a fixup refers to no import slot or to no offset of the code
 	Name_Invalid, // a DLL or symbol name is empty or holds a NUL
+	Unwind_Outside, // a function of the unwind data is empty or not wholly in the code
+	Unwind_Order, // a function of the unwind data starts before the end of the one before it
+	Unwind_Info, // an UNWIND_INFO is not a whole number of 4-byte units, at least one
 }
 
 Error :: struct {
 	kind:  Error_Kind,
-	index: int, // the fixup, or for Name_Invalid the import, at fault
+	index: int, // the fixup, the import (Name_Invalid) or the function (Unwind_*) at fault
 	// Fixup_Range: the distance the field would need; Too_Large: the size
 	// the image would have in memory
 	value: i128,
@@ -95,6 +107,7 @@ write :: proc(program: Program, allocator := context.allocator) -> (image: []byt
 	write_headers(buffer, program, layout)
 	copy(buffer[HEADERS_SIZE:], program.code)
 	if len(program.imports) > 0 { write_imports(buffer[layout.rdata_file:], program.imports, layout) }
+	write_unwind(buffer[layout.rdata_file:], program.functions, layout)
 
 	text := buffer[HEADERS_SIZE:][:len(program.code)]
 	for fixup in program.fixups {
@@ -165,6 +178,13 @@ diagnose :: proc(program: Program, err: Error, allocator := context.allocator) -
 		location = fmt.aprintf("the PE writer: fixup %d refers to nothing in the image", err.index)
 	case .Name_Invalid:
 		location = fmt.aprintf("the PE writer: import %d has an empty name or a NUL in one", err.index)
+	case .Unwind_Outside:
+		f := program.functions[err.index]
+		location = fmt.aprintf("the PE writer: function %d of the unwind data, %s to %s, is empty or not wholly in the code", err.index, hex(i128(f.begin)), hex(i128(f.end)))
+	case .Unwind_Order:
+		location = fmt.aprintf("the PE writer: function %d of the unwind data starts before the end of function %d", err.index, err.index - 1)
+	case .Unwind_Info:
+		location = fmt.aprintf("the PE writer: the UNWIND_INFO of function %d has %d bytes, where 4 or more in fours are needed", err.index, len(program.functions[err.index].info))
 	case .Too_Large:
 		args := make([]Arg, 1)
 		args[0] = {"size", fmt.aprintf("%d", err.value)}
@@ -206,7 +226,19 @@ Layout :: struct {
 	lookup:     int,
 	names:      int,
 	dll_names:  int,
+	// Then the unwind data: each function's UNWIND_INFO (.xdata), 4-byte
+	// aligned, then the RUNTIME_FUNCTION entries (.pdata) the Exception
+	// directory points to.
+	xdata:      int,
+	pdata:      int,
 }
+
+// IMAGE_RUNTIME_FUNCTION_ENTRY.
+@(private)
+Runtime_Function :: struct #packed {
+	begin, end, unwind_info: u32le, // RVAs
+}
+#assert(size_of(Runtime_Function) == 12)
 
 @(private)
 lay_out :: proc(program: Program) -> (layout: Layout, err: Error) {
@@ -225,6 +257,12 @@ lay_out :: proc(program: Program) -> (layout: Layout, err: Error) {
 		layout.names = layout.lookup + 8 * layout.slots
 		layout.dll_names = layout.names + names_size
 		layout.rdata_size = layout.dll_names + dll_names_size
+	}
+	if len(program.functions) > 0 {
+		layout.xdata = align(layout.rdata_size, 4)
+		layout.pdata = layout.xdata
+		for f in program.functions { layout.pdata += len(f.info) } // each a multiple of 4: check refuses others
+		layout.rdata_size = layout.pdata + size_of(Runtime_Function) * len(program.functions)
 	}
 
 	layout.text_raw = align(len(program.code), FILE_ALIGNMENT)
@@ -257,7 +295,30 @@ check :: proc(program: Program, layout: Layout) -> Error {
 		value := distance(fixup, rva)
 		if value < i128(min(i32)) || value > i128(max(i32)) { return {kind = .Fixup_Range, index = n, value = value} }
 	}
+	end = 0
+	for f, n in program.functions {
+		if f.begin < 0 || f.begin >= f.end || f.end > len(program.code) { return {kind = .Unwind_Outside, index = n} }
+		if f.begin < end { return {kind = .Unwind_Order, index = n} }
+		end = f.end
+		if len(f.info) == 0 || len(f.info) % 4 != 0 { return {kind = .Unwind_Info, index = n} }
+	}
 	return {}
+}
+
+// Writes each function's UNWIND_INFO and its RUNTIME_FUNCTION entry into
+// rdata, which is zero there.
+@(private = "file")
+write_unwind :: proc(rdata: []byte, functions: []Unwind, layout: Layout) {
+	info := layout.xdata
+	for f, n in functions {
+		copy(rdata[info:], f.info)
+		put(rdata[layout.pdata + n * size_of(Runtime_Function):], Runtime_Function{
+			begin = u32le(TEXT_RVA + f.begin),
+			end = u32le(TEXT_RVA + f.end),
+			unwind_info = u32le(layout.rdata_rva + info),
+		})
+		info += len(f.info)
+	}
 }
 
 // The distance a fixup's field gets to its target's rva, wide enough that no

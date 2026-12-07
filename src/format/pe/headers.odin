@@ -147,6 +147,8 @@ DLL_TERMINAL_SERVER_AWARE :: 0x8000
 @(private = "file")
 DIRECTORY_IMPORT :: 1
 @(private = "file")
+DIRECTORY_EXCEPTION :: 3
+@(private = "file")
 DIRECTORY_IAT :: 12
 @(private = "file")
 SECTION_CODE :: 0x0000_0020
@@ -176,9 +178,10 @@ write_headers :: proc(image: []byte, program: Program, layout: Layout) {
 	copy(image[PE_OFFSET:], "PE\x00\x00")
 
 	imports := len(program.imports) > 0
+	rdata := layout.rdata_size > 0 // imports, unwind data or both
 	put(image[PE_OFFSET + 4:], Coff_Header{
 		machine = MACHINE_AMD64,
-		sections = 2 if imports else 1,
+		sections = 2 if rdata else 1,
 		optional_header_size = size_of(Optional_Header),
 		characteristics = FILE_EXECUTABLE_IMAGE | FILE_LARGE_ADDRESS_AWARE,
 	})
@@ -209,6 +212,9 @@ write_headers :: proc(image: []byte, program: Program, layout: Layout) {
 		optional.directories[DIRECTORY_IMPORT] = {rva + u32le(layout.directory), u32le(size_of(Import_Descriptor) * (len(program.imports) + 1))}
 		optional.directories[DIRECTORY_IAT] = {rva, u32le(8 * layout.slots)}
 	}
+	if len(program.functions) > 0 {
+		optional.directories[DIRECTORY_EXCEPTION] = {u32le(layout.rdata_rva + layout.pdata), u32le(size_of(Runtime_Function) * len(program.functions))}
+	}
 	put(image[OPTIONAL_HEADER_OFFSET:], optional)
 
 	put(image[SECTION_TABLE_OFFSET:], Section_Header{
@@ -219,7 +225,7 @@ write_headers :: proc(image: []byte, program: Program, layout: Layout) {
 		raw_offset = HEADERS_SIZE,
 		characteristics = SECTION_CODE | SECTION_EXECUTE | SECTION_READ,
 	})
-	if imports {
+	if rdata {
 		put(image[SECTION_TABLE_OFFSET + size_of(Section_Header):], Section_Header{
 			name = {'.', 'r', 'd', 'a', 't', 'a', 0, 0},
 			virtual_size = u32le(layout.rdata_size),

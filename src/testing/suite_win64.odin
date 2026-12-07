@@ -9,10 +9,13 @@ package testing
 
 import "base:intrinsics"
 import "core:fmt"
+import "core:os"
 import "core:strings"
 
+import "../format/pe"
 import "../ir"
 import "../ir/interp"
+import "../process"
 import "../syntax"
 import "../target/x64"
 import "../target/x64/decode"
@@ -26,6 +29,215 @@ add_win64_tests :: proc(suite: ^Suite) {
 	add(suite, "win64.probe", test_win64_probe)
 	add(suite, "win64.traps", test_win64_traps)
 	add(suite, "win64.rejects", test_win64_rejects)
+	add(suite, "win64.unwind", test_win64_unwind)
+	add(suite, "win64.entry", test_win64_entry)
+	add(suite, "win64.entry.runs", test_win64_entry_runs)
+	add(suite, "win64.entry.lookup", test_win64_entry_lookup)
+}
+
+// UNWIND_INFO byte for byte, from the x64 exception handling documentation:
+// the stub's one allocation, a prologue of two pushes and an allocation
+// (the codes last step first, padded to an even count), an empty prologue,
+// and each step the format cannot say refused.
+@(private = "file")
+test_win64_unwind :: proc(t: ^T) {
+	Case :: struct {
+		name:  string,
+		steps: []win64.Prolog_Step,
+		want:  []byte, // nil: refused
+	}
+	cases := [?]Case{
+		{"the stub's", {{4, win64.Alloc(40)}}, {1, 4, 1, 0, 0x04, 0x42, 0, 0}},
+		// push rbx (53), push r12 (41 54), sub rsp, 32 (48 83 EC 20)
+		{"two pushes and 32", {{1, win64.Push(.RBX)}, {3, win64.Push(.R12)}, {7, win64.Alloc(32)}}, {1, 7, 3, 0, 0x07, 0x32, 0x03, 0xC0, 0x01, 0x30, 0, 0}},
+		{"8 and 128, the edges", {{4, win64.Alloc(8)}, {255, win64.Alloc(128)}}, {1, 255, 2, 0, 0xFF, 0xF2, 0x04, 0x02}},
+		{"no prologue", {}, {1, 0, 0, 0}},
+		{"an end at 0", {{0, win64.Push(.RBX)}}, nil},
+		{"an end not after the one before", {{2, win64.Push(.RBX)}, {2, win64.Push(.RSI)}}, nil},
+		{"an end past 255", {{256, win64.Alloc(8)}}, nil},
+		{"a 32-bit register", {{1, win64.Push(.EBX)}}, nil},
+		{"an allocation of 0", {{4, win64.Alloc(0)}}, nil},
+		{"an allocation of 136", {{4, win64.Alloc(136)}}, nil},
+		{"an allocation of 12", {{4, win64.Alloc(12)}}, nil},
+		{"a step with no op", {{4, nil}}, nil},
+	}
+	for c in cases {
+		info, ok := win64.unwind_info(c.steps, context.temp_allocator)
+		if c.want == nil {
+			expect(t, !ok && info == nil, "%s: made %v, expected a refusal", c.name, info)
+		} else if expect(t, ok, "%s: refused", c.name) {
+			same_bytes(t, c.name, info, c.want)
+		}
+	}
+}
+
+// The stub byte for byte, and where its two fields and its prologue are.
+@(private = "file")
+test_win64_entry :: proc(t: ^T) {
+	stub := win64.entry(context.temp_allocator)
+	want := []byte{
+		0x48, 0x83, 0xEC, 0x28, //            sub rsp, 40
+		0xE8, 0, 0, 0, 0, //                  call main
+		0x89, 0xC1, //                        mov ecx, eax
+		0xFF, 0x15, 0, 0, 0, 0, //            call [rip + slot]
+		0x0F, 0x0B, //                        ud2
+	}
+	same_bytes(t, "the entry stub", stub.code, want)
+	expect(t, stub.main_call == 5 && stub.exit_call == 0xD, "the fields at 0x%X and 0x%X, expected 0x5 and 0xD", stub.main_call, stub.exit_call)
+	same_bytes(t, "the stub's UNWIND_INFO", stub.unwind, []byte{1, 4, 1, 0, 0x04, 0x42, 0, 0})
+
+	// The stub's constants are what the encoder and unwind_info give: each
+	// instruction, its two fields at the ends of the calls, and the
+	// prologue's one step.
+	encoded := make([dynamic]byte, context.temp_allocator)
+	ends: [5]int
+	Instruction :: struct {
+		mnemonic: x64.Mnemonic,
+		operands: [2]x64.Operand,
+		count:    int,
+	}
+	instructions := [5]Instruction{
+		{.SUB, {x64.Register.RSP, x64.Immediate(win64.ENTRY_FRAME)}, 2},
+		{.CALL, {x64.Relative{}, nil}, 1},
+		{.MOV, {x64.Register.ECX, x64.Register.EAX}, 2},
+		{.CALL, {x64.Rip_Relative{}, nil}, 1},
+		{.UD2, {}, 0},
+	}
+	for &ins, n in instructions {
+		e, _, err := x64.encode(ins.mnemonic, ..ins.operands[:ins.count])
+		expect(t, err == .None, "%v does not encode: %v", ins.mnemonic, err)
+		append(&encoded, ..e.bytes[:e.length])
+		ends[n] = len(encoded)
+	}
+	same_bytes(t, "the stub as the encoder gives it", stub.code, encoded[:])
+	expect(t, stub.main_call == ends[1] - 4 && stub.exit_call == ends[3] - 4, "the fields at 0x%X and 0x%X, the calls end at 0x%X and 0x%X", stub.main_call, stub.exit_call, ends[1], ends[3])
+	steps := [?]win64.Prolog_Step{{ends[0], win64.Alloc(win64.ENTRY_FRAME)}}
+	info, said := win64.unwind_info(steps[:], context.temp_allocator)
+	if expect(t, said, "unwind_info refuses the stub's prologue") {
+		same_bytes(t, "the stub's UNWIND_INFO as unwind_info gives it", stub.unwind, info)
+	}
+}
+
+// tests/fixtures/win64/entry.aasm made into a program: its functions as
+// win64.assemble gives them, then the stub, which is the entry, calling the
+// #entry function and ExitProcess, with the stub's unwind data. main and
+// the stub, by their offsets in the code, are returned with it.
+@(private = "file")
+Entry_Program :: struct {
+	program:    pe.Program,
+	stub, main: int,
+	exit_code:  u32, // what the interpreter says main returns
+}
+
+@(private = "file")
+ENTRY_IMPORTS := [?]pe.Import{{"kernel32.dll", {"ExitProcess"}}}
+
+@(private = "file")
+entry_program :: proc(t: ^T) -> (out: Entry_Program, ok: bool) {
+	module, functions := lowered(t, "entry") or_return
+	assembly, failure := win64.assemble(module, functions, context.temp_allocator)
+	if !expect(t, failure.error == .None && len(assembly.fixups) == 0, "entry.aasm assembles to %v with %d calls left", failure, len(assembly.fixups)) { return }
+	entry := -1
+	for f, n in module.functions {
+		if f.entry { entry = n }
+	}
+	outcome := interp.run(module, entry, nil, allocator = context.temp_allocator)
+	out.exit_code = u32(outcome.(interp.Results).values[0])
+
+	stub := win64.entry(context.temp_allocator)
+	code := make([dynamic]byte, context.temp_allocator)
+	append(&code, ..assembly.code)
+	out.stub = len(code)
+	out.main = assembly.starts[entry]
+	append(&code, ..stub.code)
+	fixups := make([]pe.Fixup, 2, context.temp_allocator)
+	fixups[0] = {offset = out.stub + stub.main_call, target = pe.Code_Offset(out.main)}
+	fixups[1] = {offset = out.stub + stub.exit_call, target = pe.Import_Slot{0, 0}}
+	unwind := make([]pe.Unwind, 1, context.temp_allocator)
+	unwind[0] = {out.stub, len(code), stub.unwind}
+	out.program = {code = code[:], entry = out.stub, imports = ENTRY_IMPORTS[:], fixups = fixups, functions = unwind}
+	return out, true
+}
+
+// The program written to build/win64/NAME.exe.
+@(private = "file")
+entry_exe :: proc(t: ^T, e: Entry_Program, name: string) -> (path: string, ok: bool) {
+	image, err := pe.write(e.program, context.temp_allocator)
+	if !expect(t, err.kind == .None, "the program is not written: %v", err) { return }
+	folder := build_folder(t, "win64") or_return
+	path = path_of(folder, name)
+	if write_err := os.write_entire_file(path, image); !expect(t, write_err == nil, "cannot write %s: %v", path, write_err) { return }
+	return path, true
+}
+
+// Windows runs the program: the stub calls main, and main's u32, all 32
+// bits of it, is the exit code ExitProcess is given, as the interpreter has
+// main return.
+@(private = "file")
+test_win64_entry_runs :: proc(t: ^T) {
+	if ODIN_OS != .Windows || ODIN_ARCH != .amd64 {
+		skip(t, "this is a Windows x64 program")
+		return
+	}
+	e, made := entry_program(t)
+	if !made { return }
+	expect(t, e.exit_code == 0x12345678, "the interpreter gives 0x%X, the fixture means 0x12345678", e.exit_code)
+	path, written := entry_exe(t, e, "entry.exe")
+	if !written { return }
+	result, started := process.run({path}, 30_000, context.temp_allocator)
+	if !expect(t, started, "%s did not start", path) { return }
+	expect(t, !result.timed_out && u32(result.code) == e.exit_code, "exit code 0x%X, timed out %v; expected 0x%X", result.code, result.timed_out, e.exit_code)
+}
+
+// Windows' loader maps the program, and RtlLookupFunctionEntry finds the
+// stub's RUNTIME_FUNCTION from any byte of the stub, and none in main, which
+// is a leaf with no unwind data. RtlVirtualUnwind then walks out of the stub
+// as its UNWIND_INFO says: from inside main's call, past the prologue, 40
+// bytes and the return address; from the stub's first byte, before the
+// prologue ran, the return address alone.
+@(private = "file")
+test_win64_entry_lookup :: proc(t: ^T) {
+	if ODIN_OS != .Windows || ODIN_ARCH != .amd64 {
+		skip(t, "the oracle is Windows' own unwinder")
+		return
+	}
+	_, refused := map_image(`\\?\nothing\here.exe`)
+	expect(t, !refused, "Windows mapped an image that is not there")
+
+	e, made := entry_program(t)
+	if !made { return }
+	path, written := entry_exe(t, e, "entry-lookup.exe")
+	if !written { return }
+	image, mapped := map_image(path)
+	if !expect(t, mapped, "Windows does not map %s", path) { return }
+	defer unmap_image(image)
+
+	RETURN :: 0x7FFE_1234_5678
+	stack: [8]u64
+	stack[0] = RETURN // what Windows' call pushed, as the stub begins
+	stack[5] = RETURN // and where it is after sub rsp, 40
+	start := u32(pe.TEXT_RVA + e.stub)
+	end := u32(pe.TEXT_RVA + len(e.program.code))
+	base := u64(uintptr(raw_data(stack[:])))
+
+	before := unwind_at(image, start, stack[:])
+	if expect(t, before.found, "no function found at the stub's first byte, 0x%X", start) {
+		expect(t, before.entry == {start, end, before.entry.unwind_info}, "the stub's entry is %v, expected 0x%X to 0x%X", before.entry, start, end)
+		expect(t, before.base == image.base, "found in the image at 0x%X, not 0x%X", before.base, image.base)
+		expect(t, before.rip == RETURN && before.rsp == base + 8, "unwound from the first byte to RIP 0x%X RSP +%d, expected 0x%X +8", before.rip, before.rsp - base, u64(RETURN))
+	}
+	// Inside the stub, where main returns to: after `call main`.
+	inside := unwind_at(image, start + u32(win64.entry(context.temp_allocator).main_call + 4), stack[:])
+	if expect(t, inside.found, "no function found where main returns to") {
+		expect(t, inside.entry == before.entry, "a second entry, %v", inside.entry)
+		expect(t, inside.rip == RETURN && inside.rsp == base + 48, "unwound from inside to RIP 0x%X RSP +%d, expected 0x%X +48", inside.rip, inside.rsp - base, u64(RETURN))
+	}
+	last := unwind_at(image, end - 1, stack[:])
+	expect(t, last.found && last.entry == before.entry, "the stub's last byte: %v", last)
+	in_main := unwind_at(image, u32(pe.TEXT_RVA + e.main), stack[:])
+	expect(t, !in_main.found, "a function found in main, which has no unwind data: %v", in_main.entry)
+	past := unwind_at(image, end, stack[:])
+	expect(t, !past.found, "a function found past the stub: %v", past.entry)
 }
 
 // The cases that lower, each with its NAME.lower and its NAME.code.
