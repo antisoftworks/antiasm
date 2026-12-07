@@ -33,3 +33,18 @@ B8 05 00 00 00                 # mov eax, 5            # B8+ rd id
 FF 15 00 00 00 00              # call [rip]            # FF /2
 41 FF D3                       # call r11
 C3                             # ret
+89 C8                          # mov eax, ecx          # 89 /r and 8B /r both take 2: 89 is first
+8B 01                          # mov eax, [rcx]        # a load: 8B /r, the only form with memory second
+89 01                          # mov [rcx], eax        # a store: 89 /r
+01 C8                          # add eax, ecx          # 01 /r and 03 /r both take 2: 01 is first
+03 01                          # add eax, [rcx]        # 03 /r
+C6 01 05                       # mov byte [rcx], 5     # the width word picks C6 /0 ib
+66 C7 01 05 00                 # mov word [rcx], 5     # C7 /0 iw
+C7 01 05 00 00 00              # mov dword [rcx], 5    # C7 /0 id
+48 C7 01 05 00 00 00           # mov qword [rcx], 5    # REX.W + C7 /0 id
+83 01 05                       # add dword [rcx], 5    # 83 /0 ib, 3 bytes; 81 /0 id takes 6
+81 01 E8 03 00 00              # add dword [rcx], 1000 # 81 /0 id
+48 83 6D F8 01                 # sub qword [rbp - 8], 1   # a disp8, 5 bytes
+48 8B 45 00                    # mov rax, [rbp]        # RBP takes a disp8 of 0
+48 8B 04 24                    # mov rax, [rsp]        # RSP takes a SIB
+48 8D 04 49                    # lea rax, [rcx + rcx*2]

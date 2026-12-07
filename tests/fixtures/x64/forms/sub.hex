@@ -245,3 +245,150 @@
 49 29 C7      # sub r15, rax
 48 29 C8      # sub rax, rcx
 4D 29 C8      # sub r8, r9
+
+# Memory operands (2.1.5, tables 2-2 and 2-3), as in mov.hex: the immediate
+# comes after the displacement, and /5 is ModRM.reg 101.
+
+## SUB r/m16, imm8
+66 83 28 01                  # sub word [rax], 1
+66 83 2D 00 00 00 00 FF      # sub word [rip], -1
+
+## SUB r/m32, imm8
+83 6C 24 08 7F               # sub dword [rsp + 8], 127
+83 2D 08 00 00 00 01         # sub dword [rip + 8], 1
+
+## SUB r/m64, imm8
+49 83 6D 00 80               # sub qword [r13], -128
+48 83 2D F8 FF FF FF 02      # sub qword [rip - 8], 2
+
+## SUB r/m8, imm8
+80 28 FF                     # sub byte [rax], 255
+80 2D 00 00 00 00 01         # sub byte [rip], 1
+
+## SUB r/m16, imm16
+66 81 2C 48 00 01            # sub word [rax + rcx*2], 256
+66 81 2D 00 00 00 00 34 12   # sub word [rip], 0x1234
+
+## SUB r/m32, imm32
+81 A8 00 01 00 00 E8 03 00 00   # sub dword [rax + 256], 1000
+81 2D F8 FF FF FF 01 00 00 00   # sub dword [rip - 8], 1
+
+## SUB r/m64, imm32
+4B 81 2C FC 00 00 00 80            # sub qword [r12 + r15*8], -0x80000000
+48 81 2D 00 00 00 00 FF FF FF 7F   # sub qword [rip], 0x7FFFFFFF
+
+## SUB r/m8, r8
+28 08                  # sub [rax], cl
+28 3C 24               # sub [rsp], bh
+44 28 05 00 00 00 00   # sub [rip], r8b
+
+## SUB r/m16, r16
+66 29 08               # sub [rax], cx
+66 29 05 04 00 00 00   # sub [rip + 4], ax
+
+## SUB r/m32, r32
+29 4D FC               # sub [rbp - 4], ecx
+29 05 00 00 00 00      # sub [rip], eax
+
+## SUB r/m64, r64
+4C 29 7C 24 10         # sub [rsp + 16], r15
+48 29 05 00 00 00 00   # sub [rip], rax
+
+# The same operations with the register first, in ModRM.reg (/r, Op/En RM):
+# for two registers the forms above are as short and come first.
+
+## SUB r8, r/m8
+41 2A C7      # sub al, r15b
+41 2A CE      # sub cl, r14b
+41 2A D5      # sub dl, r13b
+41 2A DC      # sub bl, r12b
+41 2A E3      # sub spl, r11b
+41 2A EA      # sub bpl, r10b
+41 2A F1      # sub sil, r9b
+41 2A F8      # sub dil, r8b
+44 2A C7      # sub r8b, dil
+44 2A CE      # sub r9b, sil
+44 2A D5      # sub r10b, bpl
+44 2A DC      # sub r11b, spl
+44 2A E3      # sub r12b, bl
+44 2A EA      # sub r13b, dl
+44 2A F1      # sub r14b, cl
+44 2A F8      # sub r15b, al
+2A C1         # sub al, cl
+45 2A C1      # sub r8b, r9b
+40 2A E0      # sub spl, al
+40 2A C7      # sub al, dil
+40 2A F5      # sub sil, bpl
+2A E0         # sub ah, al
+2A C7         # sub al, bh
+2A EE         # sub ch, dh
+2A FC         # sub bh, ah
+2A F5         # sub dh, ch
+2A 08               # sub cl, [rax]
+2A 05 00 00 00 00   # sub al, [rip]
+
+## SUB r16, r/m16
+66 41 2B C7   # sub ax, r15w
+66 41 2B CE   # sub cx, r14w
+66 41 2B D5   # sub dx, r13w
+66 41 2B DC   # sub bx, r12w
+66 41 2B E3   # sub sp, r11w
+66 41 2B EA   # sub bp, r10w
+66 41 2B F1   # sub si, r9w
+66 41 2B F8   # sub di, r8w
+66 44 2B C7   # sub r8w, di
+66 44 2B CE   # sub r9w, si
+66 44 2B D5   # sub r10w, bp
+66 44 2B DC   # sub r11w, sp
+66 44 2B E3   # sub r12w, bx
+66 44 2B EA   # sub r13w, dx
+66 44 2B F1   # sub r14w, cx
+66 44 2B F8   # sub r15w, ax
+66 2B C1      # sub ax, cx
+66 45 2B C1   # sub r8w, r9w
+66 2B 08               # sub cx, [rax]
+66 2B 05 00 00 00 00   # sub ax, [rip]
+
+## SUB r32, r/m32
+41 2B C7      # sub eax, r15d
+41 2B CE      # sub ecx, r14d
+41 2B D5      # sub edx, r13d
+41 2B DC      # sub ebx, r12d
+41 2B E3      # sub esp, r11d
+41 2B EA      # sub ebp, r10d
+41 2B F1      # sub esi, r9d
+41 2B F8      # sub edi, r8d
+44 2B C7      # sub r8d, edi
+44 2B CE      # sub r9d, esi
+44 2B D5      # sub r10d, ebp
+44 2B DC      # sub r11d, esp
+44 2B E3      # sub r12d, ebx
+44 2B EA      # sub r13d, edx
+44 2B F1      # sub r14d, ecx
+44 2B F8      # sub r15d, eax
+2B C1         # sub eax, ecx
+45 2B C1      # sub r8d, r9d
+2B 04 8D 00 10 00 00   # sub eax, [rcx*4 + 0x1000]
+2B 0D 10 00 00 00      # sub ecx, [rip + 16]
+
+## SUB r64, r/m64
+49 2B C7      # sub rax, r15
+49 2B CE      # sub rcx, r14
+49 2B D5      # sub rdx, r13
+49 2B DC      # sub rbx, r12
+49 2B E3      # sub rsp, r11
+49 2B EA      # sub rbp, r10
+49 2B F1      # sub rsi, r9
+49 2B F8      # sub rdi, r8
+4C 2B C7      # sub r8, rdi
+4C 2B CE      # sub r9, rsi
+4C 2B D5      # sub r10, rbp
+4C 2B DC      # sub r11, rsp
+4C 2B E3      # sub r12, rbx
+4C 2B EA      # sub r13, rdx
+4C 2B F1      # sub r14, rcx
+4C 2B F8      # sub r15, rax
+48 2B C1      # sub rax, rcx
+4D 2B C1      # sub r8, r9
+49 2B 04 24            # sub rax, [r12]
+4C 2B 3D 00 00 00 00   # sub r15, [rip]

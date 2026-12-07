@@ -1,0 +1,126 @@
+# Every shape of a 64-bit memory operand, as `mov r64, r/m64` (REX.W 8B /r)
+# loads it; `x64.addressing` encodes each line with encode, which must give
+# the shortest form, and checks that every base, index, scale and
+# displacement size is here. Intel SDM vol. 2, 2.1.5, tables 2-2 and 2-3, and
+# 2.2.1.6:
+# - ModRM mod 00 has no displacement, 01 a disp8, 10 a disp32, all of them
+#   sign-extended. rm names the base, with REX.B as its fourth bit.
+# - rm 100 means a SIB follows: scale (00 to 11 for 1, 2, 4, 8), index (REX.X
+#   its fourth bit), base. Index 100 without REX.X is no index, so RSP is
+#   never one; with REX.X it is R12. So RSP and R12 as a base take a SIB.
+# - mod 00 with rm 101 is [rip + disp32]. So RBP and R13 as a base take
+#   mod 01 and a disp8 of 0.
+# - In a SIB, base 101 with mod 00 is no base and a disp32: [index*scale +
+#   disp32], and with index 100 too, the absolute [disp32].
+
+# A base and no displacement.
+48 8B 00                  # mov rax, [rax]
+48 8B 01                  # mov rax, [rcx]
+48 8B 02                  # mov rax, [rdx]
+48 8B 03                  # mov rax, [rbx]
+48 8B 04 24               # mov rax, [rsp]
+48 8B 45 00               # mov rax, [rbp]
+48 8B 06                  # mov rax, [rsi]
+48 8B 07                  # mov rax, [rdi]
+49 8B 00                  # mov rax, [r8]
+49 8B 01                  # mov rax, [r9]
+49 8B 02                  # mov rax, [r10]
+49 8B 03                  # mov rax, [r11]
+49 8B 04 24               # mov rax, [r12]
+49 8B 45 00               # mov rax, [r13]
+49 8B 06                  # mov rax, [r14]
+49 8B 07                  # mov rax, [r15]
+
+# A base and a disp8: -128 to 127.
+48 8B 40 01               # mov rax, [rax + 1]
+48 8B 41 FF               # mov rax, [rcx - 1]
+48 8B 42 7F               # mov rax, [rdx + 127]
+48 8B 43 80               # mov rax, [rbx - 128]
+48 8B 44 24 01            # mov rax, [rsp + 1]
+48 8B 45 FF               # mov rax, [rbp - 1]
+48 8B 46 7F               # mov rax, [rsi + 127]
+48 8B 47 80               # mov rax, [rdi - 128]
+49 8B 40 01               # mov rax, [r8 + 1]
+49 8B 41 FF               # mov rax, [r9 - 1]
+49 8B 42 7F               # mov rax, [r10 + 127]
+49 8B 43 80               # mov rax, [r11 - 128]
+49 8B 44 24 FF            # mov rax, [r12 - 1]
+49 8B 45 7F               # mov rax, [r13 + 127]
+49 8B 46 80               # mov rax, [r14 - 128]
+49 8B 47 01               # mov rax, [r15 + 1]
+
+# A base and a disp32: anything past a disp8.
+48 8B 80 80 00 00 00      # mov rax, [rax + 128]
+48 8B 81 7F FF FF FF      # mov rax, [rcx - 129]
+48 8B 82 FF FF FF 7F      # mov rax, [rdx + 0x7FFFFFFF]
+48 8B 83 00 00 00 80      # mov rax, [rbx - 0x80000000]
+48 8B 84 24 80 00 00 00   # mov rax, [rsp + 128]
+48 8B 85 7F FF FF FF      # mov rax, [rbp - 129]
+48 8B 86 FF FF FF 7F      # mov rax, [rsi + 0x7FFFFFFF]
+48 8B 87 00 00 00 80      # mov rax, [rdi - 0x80000000]
+49 8B 80 00 01 00 00      # mov rax, [r8 + 256]
+49 8B 81 00 FF FF FF      # mov rax, [r9 - 256]
+49 8B 82 00 00 01 00      # mov rax, [r10 + 0x10000]
+49 8B 83 78 56 34 12      # mov rax, [r11 + 0x12345678]
+49 8B 84 24 00 00 00 80   # mov rax, [r12 - 0x80000000]
+49 8B 85 80 00 00 00      # mov rax, [r13 + 128]
+49 8B 86 7F FF FF FF      # mov rax, [r14 - 129]
+49 8B 87 FF FF FF 7F      # mov rax, [r15 + 0x7FFFFFFF]
+
+# Every index but RSP, and every scale.
+48 8B 04 00               # mov rax, [rax + rax]
+48 8B 04 48               # mov rax, [rax + rcx*2]
+48 8B 04 90               # mov rax, [rax + rdx*4]
+48 8B 04 D8               # mov rax, [rax + rbx*8]
+48 8B 04 28               # mov rax, [rax + rbp]
+48 8B 04 70               # mov rax, [rax + rsi*2]
+48 8B 04 B8               # mov rax, [rax + rdi*4]
+4A 8B 04 C0               # mov rax, [rax + r8*8]
+4A 8B 04 08               # mov rax, [rax + r9]
+4A 8B 04 50               # mov rax, [rax + r10*2]
+4A 8B 04 98               # mov rax, [rax + r11*4]
+4A 8B 04 E0               # mov rax, [rax + r12*8]    # index 100 with REX.X: R12
+4A 8B 04 28               # mov rax, [rax + r13]
+4A 8B 04 70               # mov rax, [rax + r14*2]
+4A 8B 04 B8               # mov rax, [rax + r15*4]
+48 8B 04 08               # mov rax, [rax + rcx]
+48 8B 04 88               # mov rax, [rax + rcx*4]
+48 8B 04 C8               # mov rax, [rax + rcx*8]
+
+# The bases with low bits 100 and 101 beside an index.
+48 8B 04 0C               # mov rax, [rsp + rcx]
+48 8B 44 0D 00            # mov rax, [rbp + rcx]      # SIB base 101 with mod 00 would be no base
+49 8B 04 0C               # mov rax, [r12 + rcx]
+49 8B 44 0D 00            # mov rax, [r13 + rcx]
+4B 8B 04 24               # mov rax, [r12 + r12]      # not [r12]: REX.X
+4B 8B 44 2D 00            # mov rax, [r13 + r13]
+
+# An index and a displacement.
+48 8B 44 C8 08            # mov rax, [rax + rcx*8 + 8]
+48 8B 44 8D F8            # mov rax, [rbp + rcx*4 - 8]
+4B 8B 84 B7 78 56 34 12   # mov rax, [r15 + r14*4 + 0x12345678]
+48 8B 84 4C 00 FF FF FF   # mov rax, [rsp + rcx*2 - 256]
+
+# No base: an index and a disp32, always four bytes.
+48 8B 04 0D 00 00 00 00   # mov rax, [rcx*1]
+48 8B 04 8D 10 00 00 00   # mov rax, [rcx*4 + 16]
+4A 8B 04 CD F8 FF FF FF   # mov rax, [r9*8 - 8]
+4A 8B 04 2D 00 00 00 80   # mov rax, [r13*1 - 0x80000000]
+4A 8B 04 25 00 01 00 00   # mov rax, [r12*1 + 256]    # not [256]: REX.X
+
+# No base and no index: an absolute disp32, sign-extended.
+48 8B 04 25 00 10 00 00   # mov rax, [0x1000]
+48 8B 04 25 F8 FF FF FF   # mov rax, [-8]
+48 8B 04 25 FF FF FF 7F   # mov rax, [0x7FFFFFFF]
+
+# RIP-relative: a disp32 from the end of the instruction.
+48 8B 05 00 00 00 00      # mov rax, [rip]
+48 8B 05 FF FF FF 7F      # mov rax, [rip + 0x7FFFFFFF]
+48 8B 05 00 00 00 80      # mov rax, [rip - 0x80000000]
+
+# REX for the address alone, and with the register's.
+41 8B 00                  # mov eax, [r8]             # REX.B, no REX.W
+42 8B 04 00               # mov eax, [rax + r8]       # REX.X
+8A 24 24                  # mov ah, [rsp]             # a high byte beside memory that needs no REX
+4F 8B 4C 6C 01            # mov r9, [r12 + r13*2 + 1] # REX.W, R, X and B
+4C 8B 3D 00 00 00 00      # mov r15, [rip]
