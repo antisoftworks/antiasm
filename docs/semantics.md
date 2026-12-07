@@ -1,6 +1,6 @@
 # Semantics, v0
 
-What every L1 operation of grammar v0 means, at every edge, and what the tool may and may not assume about a program. The syntax is in docs/language.md and the diagnostics and their codes are in docs/diagnostics.md. The interpreter (AA-2.4) is this file made executable. Where the two disagree, one of them has a bug, and it is fixed with a test. This file changes only by a delta (AA-3.1 for M3, AA-8.8 for FP in L1). M3's delta added CMP-5 to CMP-7, the CF, CALL and CLOB rules, MEM-10 to MEM-14 and ERR-8; it changed no rule that was there.
+What every L1 operation of grammar v0 means, at every edge, and what the tool may and may not assume about a program. The syntax is in docs/language.md and the diagnostics and their codes are in docs/diagnostics.md. The interpreter (AA-2.4) is this file made executable. Where the two disagree, one of them has a bug, and it is fixed with a test. This file changes only by a delta (AA-3.1 for M3, AA-8.8 for FP in L1). M3's delta added CMP-5 to CMP-7, the CF, CALL and CLOB rules, MEM-10 to MEM-14 and ERR-8; ERR-5 now names ERR-8's fourth end, and no other rule that was there changed.
 
 Each rule has an ID (`INT-2`). Like a diagnostic code, an ID is never renumbered and never given another meaning. Each rule names the tests that will check it, with the story that writes them. [Rules against tests](#rules-against-tests) lists them all in one table.
 
@@ -256,7 +256,7 @@ In v0, `f32` and `f64` are moved, loaded, stored, passed and bitcast (VAL-3), an
 - **ERR-2.** Traps are precise. A trap happens at its instruction: every earlier operation has taken effect, no later one has, and its destination is not written. The program stops there. v0 has no handlers and no unwinding to a catch. The tool never removes an operation that may trap, and never moves one across a store, a call or another operation that may trap, unless it proves that it cannot trap.
 - **ERR-3.** `memory`, `uninit`, `contract` and `stack` are **program errors**. The interpreter always finds them. Native code does what is written and may go on. A program that has one is wrong, and a test that meets one reports the program, not the tool (G-4).
 - **ERR-4.** How each kind shows in a native run is the lowering's choice, written in docs/targets/win64.md (AA-2.7 and the M3 stories). The fault report (AA-6.2) names the kind, the instruction ID and the source span, so a native run and the interpreter can be compared on both.
-- **ERR-5.** The interpreter ends a run in one of three ways: with the results (the exit code for `#entry`), with a trap (its kind, the function, the instruction ID and the span), or as `unmodelled` when it reaches an L0 block or an import it has no model of. `unmodelled` is not a trap of the program but a limit of the reference, and a test that meets it fails as a mistake in the test.
+- **ERR-5.** The interpreter ends a run in one of three ways, or in a fourth, `budget`, that ERR-8 adds: with the results (the exit code for `#entry`), with a trap (its kind, the function, the instruction ID and the span), or as `unmodelled` when it reaches an L0 block or an import it has no model of. `unmodelled` is not a trap of the program but a limit of the reference, and a test that meets it fails as a mistake in the test.
 - **ERR-6.** A program with any error diagnostic is not built (exit code 1, docs/diagnostics.md). Warnings do not stop the build unless `--deny-warnings` is given.
 - **ERR-7.** The interpreter limits how deep calls nest (100,000 by default, set with `--max-depth`) and stops past it with kind `stack`. A native run has the stack the target gives (1 MiB reserved on Windows by default), so the two limits differ, and a program that reaches either one is tested natively only.
 
@@ -369,7 +369,8 @@ The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`
 | CF-5 | `opt.keeps-endless-loop` | AA-7.3 |
 | CF-5, ERR-8 | `interp.err.step-budget`: a loop with no exit ends as `budget` at the limit set | AA-3.9 |
 | CF-6 | `ir.unreachable-checked`: a type mistake on a line no path reaches is reported, and the line gives no E0524 or E0707 | AA-3.2 |
-| CF-7, CF-8 | `diag-E0305` (a jump into an L0 block), `diag-E0604` (a jump to a register) | AA-3.2 |
+| CF-7, CF-8 | `diag-E0305` (a jump from L1 into an L0 block), `diag-E0604` (a jump to a register) | AA-3.2 |
+| CF-8 | `diag-E0410` (a jump from an L0 block to a label outside it) | AA-8.7 |
 | CF-1 to CF-8 | `native.random.seeds`: the random programs have loops, joins and unreachable lines | AA-3.8 |
 | MEM-10 | `diag-E0530`: an arithmetic source, a compare, a call argument and a copy from memory to memory | AA-3.3 |
 | MEM-11 | `win64.addressing`: each shape of the fixture `addressing` encoded, against its bytes in tests/fixtures/win64; a data base with an index as its `lea` and access | AA-3.3 |
@@ -381,7 +382,7 @@ The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`
 | CALL-3 | `diag-E0719` | AA-3.4 |
 | CALL-2, CALL-5 | `interp.call.recursion`: `gcd`, `is_even` and `is_odd` of the fixture `calls`, fresh slots in every call | AA-3.9 |
 | CALL-4 | `interp.call.trap-in-callee`: no destination written, the trap's function is the callee | AA-3.9 |
-| CALL-6 | `win64.import-calls`: a call to an import with seven parameters, run natively | AA-3.4 |
+| CALL-6 | `native.import-calls`: a program built by `aasm build` calls kernel32 through its import table (formats.md), CreateFileA with seven parameters on a path that does not exist, and its result is checked against the one written in the test. D23 refuses a call to a function written with `---`, which an import is not | AA-3.4 |
 | CALL-7 | `diag-E0710`, `diag-E0711` | AA-3.4 |
 | CALL-8 | `native.call.stack-arguments`: five, six and seven parameters, native against the interpreter | AA-3.4 |
 | CLOB-1, CLOB-3, CLOB-5 | `native.clobber-kept`: every register outside a callee's `#clobber` holds its value after the call, the fixture `clobbers` and the convention's own set | AA-3.4 |
