@@ -1,0 +1,55 @@
+module loops
+fn triangle
+  params n:u64
+  results s:u64
+  locals i:u64
+  body
+    mov s 0
+    mov i n
+    jz i .done
+    label .loop
+    add.trap s i
+    sub.wrap i 1
+    jnz i .loop
+    label .done
+    ret
+fn popcount_bytes
+  params p:ptr n:u64
+  results c:u64
+  #reads p[0..n]
+  #writes none
+  locals i:u64 b:u8 t:u8 w:u64
+  body
+    mov c 0
+    mov i 0
+    jae i n .done
+    label .bytes
+    mov b [(+ p i)]
+    label .bits
+    jz b .next
+    mov t b
+    and t 1
+    movzx w t
+    add.wrap c w
+    shr b 1
+    jmp .bits
+    label .next
+    add.wrap i 1
+    jb i n .bytes
+    label .done
+    ret
+fn copy_down
+  params dst:ptr src:ptr n:u64
+  #reads src[0..n]
+  #writes dst[0..n]
+  locals i:u64 b:u8
+  body
+    mov i n
+    label .loop
+    jz i .done
+    sub.wrap i 1
+    mov b [(+ src i)]
+    mov [(+ dst i)] b
+    jmp .loop
+    label .done
+    ret

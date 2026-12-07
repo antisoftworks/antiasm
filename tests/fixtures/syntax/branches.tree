@@ -1,0 +1,49 @@
+module branches
+fn find_byte
+  params p:ptr n:u64 c:u8
+  results at:u64
+  #reads p[0..n]
+  #writes none
+  locals x:u8
+  body
+    mov at n
+    je p nil .done
+    mov at 0
+    label .loop
+    jae at n .done
+    mov x [(+ p at)]
+    je x c .done
+    add.wrap at 1
+    jmp .loop
+    label .done
+    ret
+fn sign
+  params a:i32
+  results s:i32
+  body
+    mov s 0
+    je a 0 .done
+    mov s 1
+    jg a 0 .done
+    mov s (neg 1)
+    label .done
+    ret
+fn in_range
+  params x:u64 lo:u64 hi:u64
+  results r:u8
+  locals above:u8 below:u8
+  body
+    setae above x lo
+    setb below x hi
+    mov r above
+    and r below
+    ret
+fn checked_index
+  params i:u64 n:u64
+  results r:u64
+  body
+    jb i n .ok
+    trap
+    label .ok
+    mov r i
+    ret

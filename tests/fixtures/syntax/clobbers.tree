@@ -1,0 +1,38 @@
+module clobbers
+fn low_bits
+  params x:u64 n:u8
+  results r:u64
+  #clobber rax rdx flags
+  locals c:u64
+  body
+    movzx c n
+    mov r x
+    and r c
+    ret
+fn twice
+  params a:u64 b:u64
+  results r:u64
+  #clobber rax rcx rdx r8 flags
+  locals s:u64 t:u64
+  body
+    call s <- low_bits a 15
+    call t <- low_bits b 15
+    mov r s
+    add.wrap r t
+    ret
+fn mul_high
+  params x:u64 k:u64
+  results h:u64
+  #clobber rax rdx flags
+  locals lo:u64
+  body
+    x64 (in x k) (out lo=rax h=rdx) (clobber flags)
+      mov rax x
+      mul k
+    ret
+fn fast_hash
+  params p:ptr n:u64
+  results h:u64
+  #reads p[0..n]
+  #writes none
+  #clobber rax rcx rdx r8 xmm0 xmm1 flags

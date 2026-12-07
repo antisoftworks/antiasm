@@ -1,0 +1,43 @@
+module clobbers
+
+// A contract narrower than the convention: a caller may keep its values in
+// every volatile register but rax, rdx and the flags across a call to it.
+low_bits :: fn(x: u64, n: u8) -> (r: u64)
+	#clobber rax, rdx, flags
+	[c: u64] {
+	movzx c, n
+	mov r, x
+	and r, c
+	ret
+}
+
+// Its own contract holds what low_bits names, and r8 and rcx for its own
+// values, so s may stay in a register across the second call.
+twice :: fn(a: u64, b: u64) -> (r: u64)
+	#clobber rax, rcx, rdx, r8, flags
+	[s: u64, t: u64] {
+	call s, low_bits(a, 15)
+	call t, low_bits(b, 15)
+	mov r, s
+	add.wrap r, t
+	ret
+}
+
+// The high 64 bits of x * k. The block pins its outputs to rax and rdx, so
+// the function changes both, and its #clobber holds them.
+mul_high :: fn(x: u64, k: u64) -> (h: u64)
+	#clobber rax, rdx, flags
+	[lo: u64] {
+	x64 [in x, k; out lo = rax, h = rdx; clobber flags] {
+		mov rax, x
+		mul k
+	}
+	ret
+}
+
+// Declared here, defined in another object: the tool relies on its #clobber.
+fast_hash :: fn(p: ptr, n: u64) -> (h: u64)
+	#reads p[0 : n]
+	#writes none
+	#clobber rax, rcx, rdx, r8, xmm0, xmm1, flags
+	---

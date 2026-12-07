@@ -1,0 +1,38 @@
+module addressing
+layout Item (size 16) (align 8)
+  field key u64 @0
+  field value u32 @8
+  field tag u8 @12
+data table readonly u32 (array 1 2 4 8 16)
+data counts writable u64 (array 0 0 0 0)
+const LAST u64 4
+fn shapes
+  params p:ptr i:u64 j:i64
+  results r:u64
+  locals q:ptr x:u32 y:u64 b:u8 items:slot [4]Item
+  body
+    mov x [p]
+    mov x [(+ p 4)]
+    mov x [(- p 4)]
+    mov x [(+ p i)]
+    mov x [(+ p (* i 4))]
+    mov x [(+ (+ p (* j 4)) Item.value)]
+    mov x [(+ table (* i 4))]
+    mov x [(+ table (* LAST 4))]
+    mov [(+ items Item.value)] x
+    mov.u64 [(+ items Item.key)] 0
+    mov.u8 [(+ (+ items (* i 8)) Item.tag)] 7
+    mov y [(+ counts (* i 8))]
+    add.wrap y 1
+    mov [(+ counts (* i 8))] y
+    lea q [(+ (+ p (* i 8)) 16)]
+    mov [q] p
+    mov [(+ q 8)] nil
+    mov q &items
+    movzx.u8 r [(+ q Item.tag)]
+    movsx.i8 y [(+ p j)]
+    add.wrap r y
+    mov b [(+ items 12)]
+    movzx y b
+    add.wrap r y
+    ret

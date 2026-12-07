@@ -1,0 +1,77 @@
+module calls
+
+import kernel32 "kernel32.dll" {
+	CreateFileA :: fn "win64" (name: ptr, access: u32, share: u32, security: ptr, disposition: u32, flags: u32, template_file: ptr) -> ptr
+	CloseHandle :: fn "win64" (handle: ptr) -> u32
+}
+
+GENERIC_READ :: u32 0x80000000
+OPEN_EXISTING :: u32 3
+path :: rodata "C:/temp/x.txt\0"
+
+// Recursion: each call has its own registers and slots.
+gcd :: fn(a: u64, b: u64) -> (g: u64) [r: u64] {
+	mov g, a
+	jz b, .done
+	mov r, a
+	rem r, b
+	call g, gcd(b, r)
+.done:
+	ret
+}
+
+// Two functions that call each other.
+is_even :: fn(n: u64) -> (e: u8) [m: u64] {
+	mov e, 1
+	jz n, .done
+	mov m, n
+	sub.wrap m, 1
+	call e, is_odd(m)
+.done:
+	ret
+}
+
+is_odd :: fn(n: u64) -> (o: u8) [m: u64] {
+	mov o, 0
+	jz n, .done
+	mov m, n
+	sub.wrap m, 1
+	call o, is_even(m)
+.done:
+	ret
+}
+
+// Six parameters: the last two are passed on the stack on Win64.
+mix :: fn(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> (r: u64) {
+	mov r, a
+	add.wrap r, b
+	xor r, c
+	add.wrap r, d
+	xor r, e
+	add.wrap r, f
+	ret
+}
+
+// Arguments as registers, immediates, constants, addresses and nil; a
+// destination that is also an argument; a call with no destination.
+callers :: fn(x: u64) -> (y: u64, ok: u32) [h: ptr, kept: u64, cell: slot u64] {
+	mov kept, x
+	call y, mix(x, 1, 2, 3, 4, x)
+	call y, mix(y, y, y, y, y, kept)
+	mov [cell], y
+	call bump(&cell)
+	mov y, [cell]
+	call h, kernel32.CreateFileA(&path, GENERIC_READ, 0, nil, OPEN_EXISTING, 0, nil)
+	call ok, kernel32.CloseHandle(h)
+	ret
+}
+
+bump :: fn(p: ptr)
+	#reads p[0 : 8]
+	#writes p[0 : 8]
+	[v: u64] {
+	mov v, [p]
+	add.wrap v, 1
+	mov [p], v
+	ret
+}

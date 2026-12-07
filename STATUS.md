@@ -279,3 +279,12 @@ M2 (docs/PLAN.md): `aasm build add.aasm` gives a PE32+ that returns `a+b` as its
 - Metrics: `native.slice.add-boundaries` about 9 to 15 s, the other two about 1 s each. No speed claims.
 - Coverage (`aasm cover native.slice --changed` against main): 1 of 1 changed gated lines. Cover markers: unchanged.
 - Failing cases: none. Not yet: unwind data for the lowered functions (M3), `aasm check --json`. Supported targets: Windows x64. Next action: M3, AA-3.1.
+
+## 2026-12-07: language delta for M3 (AA-3.1.1)
+
+- docs/language.md: new sections Control flow, Memory operands, Calls and Clobbers, and the three codes the delta reserves (E0530, E0719, E0720), with five examples named as fixtures: `branches`, `loops`, `addressing`, `calls`, `clobbers`. "Not in v0" now says indirect calls and computed jumps come after M3 (D24).
+- docs/semantics.md: CMP-5 to CMP-7, CF-1 to CF-8, MEM-10 to MEM-14, CALL-1 to CALL-9, CLOB-1 to CLOB-5 and ERR-8, each with its tests and story in Rules against tests. No earlier rule changed.
+- Fixtures: tests/fixtures/syntax/{branches,loops,addressing,calls,clobbers}.aasm and .tree; `syntax.examples`, `syntax.parse.examples`, `syntax.fmt.examples` and `syntax.damaged` run them. `aasm test syntax`: 15 of 15 pass, `aasm test parse` 5 of 5, `aasm test fmt` 4 of 4, on Windows x64 at -o:minimal. `aasm check` gives E0905 on them until AA-3.2 to AA-3.4 widen the IR.
+- Unchecked: the Win64 volatile set of CLOB-1 is written from Microsoft's x64 ABI documentation and was not read again online in this task; AA-3.4's `native.clobber-kept` checks it natively.
+- Failing cases: none. Supported targets: Windows x64.
+- Next action: AA-3.2 and AA-3.3, then AA-3.4.

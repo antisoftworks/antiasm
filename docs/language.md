@@ -1,6 +1,6 @@
 # The AntiASM language, grammar v0
 
-This is grammar v0 of the language, for the first slices (M2 and M3). It covers the syntax, the one canonical layout that `aasm fmt` produces, and the reserved words. What the operations mean (wraparound, extension, shifts, division, flags, memory, FP, errors) is in docs/semantics.md (AA-1.4). The diagnostics and their codes are in docs/diagnostics.md (AA-1.3).
+This is grammar v0 of the language, for the first slices (M2 and M3). It covers the syntax, the one canonical layout that `aasm fmt` produces, and the reserved words. What the operations mean (wraparound, extension, shifts, division, flags, memory, FP, errors) is in docs/semantics.md (AA-1.4). The diagnostics and their codes are in docs/diagnostics.md (AA-1.3). M3's delta (AA-3.1) adds the sections on control flow, memory operands, calls and clobbers, with their examples; it changes no rule of the grammar.
 
 The syntax is mockup A, "Lines" (docs/mockups/syntax/a-lines.html), picked at the M1 gate (D14). Declarations take Odin's shape. Lines are in Intel order, destination first. Typed virtual registers are declared once, and an L0 target block is written with the same kind of line inside `x64 [...] { }`.
 
@@ -20,11 +20,16 @@ Every construct below has a short example. Each example is a whole file and late
 10. [Contracts](#contracts)
 11. [Bodies, labels and instructions](#bodies-labels-and-instructions)
 12. [Operations of M2 and M3](#operations-of-m2-and-m3)
-13. [L0 blocks](#l0-blocks)
-14. [The canonical layout](#the-canonical-layout)
-15. [Reserved words](#reserved-words)
-16. [Not in v0](#not-in-v0)
-17. [Fixtures](#fixtures)
+13. [Control flow](#control-flow)
+14. [Memory operands](#memory-operands)
+15. [Calls](#calls)
+16. [Clobbers](#clobbers)
+17. [Codes of M3's delta](#codes-of-m3s-delta)
+18. [L0 blocks](#l0-blocks)
+19. [The canonical layout](#the-canonical-layout)
+20. [Reserved words](#reserved-words)
+21. [Not in v0](#not-in-v0)
+22. [Fixtures](#fixtures)
 
 ## Notation
 
@@ -573,6 +578,351 @@ clamp :: fn(x: i64, lo: i64, hi: i64) -> (r: i64) {
 }
 ```
 
+## Control flow
+
+M3's delta (AA-3.1). A body runs its lines in order. Only `jmp`, the conditional jumps, `ret` and `trap` change that, and there is nothing else: no loop statement, no `if`, no jump through a register. What a path, a join and a loop mean is docs/semantics.md, CF-1 to CF-8.
+
+- `jmp .l` always goes to `.l`. `jCC a, b, .l`, `jz a, .l` and `jnz a, .l` go to `.l` when the condition holds and on to the next line when it does not. `ret`, `trap` and `jmp` never go on to the next line.
+- Every path from the first line ends in a `ret` or a `trap`. A body that can reach its closing `}` is rejected (E0707), and so is a jump to a label that stands just before it.
+- A label names the next line that is an operation. Several labels in a row name the same line. A label is a target only of the jumps in its own function, or its own L0 block (E0305 otherwise). A jump's last operand is a label, never a register (E0604).
+- A loop is a jump back to an earlier label. The usual shapes are a test before the loop and one at its bottom (`sum-loop`, `triangle`), or a test at the top and a `jmp` back (`find_byte`, `copy_down`). The tool never assumes a loop ends (semantics.md CF-5).
+- In `jCC a, b, .l` and `setCC d, a, b`, `a` is a register (E0526). `b` is a register of `a`'s type, an immediate that fits that type (E0504), or `nil` when `a` is a `ptr`. An integer literal is never compared with a `ptr` (E0605). `jz a` is `je a, 0`, and for a `ptr` `je a, nil`. `setCC`'s destination may be one of its own operands: both are read before it is written.
+- A line that no path reaches is checked like any other line (names, types, operands), but the path rules do not look at it, and it is not built (CF-6).
+
+<!-- fixture: branches -->
+```aasm
+module branches
+
+// The index of the first byte of p[0 : n] equal to c, or n when there is none.
+find_byte :: fn(p: ptr, n: u64, c: u8) -> (at: u64)
+	#reads p[0 : n]
+	#writes none
+	[x: u8] {
+	mov at, n
+	je p, nil, .done
+	mov at, 0
+.loop:
+	jae at, n, .done
+	mov x, [p + at]
+	je x, c, .done
+	add.wrap at, 1
+	jmp .loop
+.done:
+	ret
+}
+
+// -1, 0 or 1 by the sign of a, with each condition against an immediate.
+sign :: fn(a: i32) -> (s: i32) {
+	mov s, 0
+	je a, 0, .done
+	mov s, 1
+	jg a, 0, .done
+	mov s, -1
+.done:
+	ret
+}
+
+// 1 when lo <= x < hi as unsigned numbers, else 0.
+in_range :: fn(x: u64, lo: u64, hi: u64) -> (r: u8) [above: u8, below: u8] {
+	setae above, x, lo
+	setb below, x, hi
+	mov r, above
+	and r, below
+	ret
+}
+
+// The end of a run: a trap ends a path as ret does.
+checked_index :: fn(i: u64, n: u64) -> (r: u64) {
+	jb i, n, .ok
+	trap
+.ok:
+	mov r, i
+	ret
+}
+```
+
+<!-- fixture: loops -->
+```aasm
+module loops
+
+// 1 + 2 + ... + n, counting down; 0 for n = 0. Traps on overflow.
+triangle :: fn(n: u64) -> (s: u64) [i: u64] {
+	mov s, 0
+	mov i, n
+	jz i, .done
+.loop:
+	add.trap s, i
+	sub.wrap i, 1
+	jnz i, .loop
+.done:
+	ret
+}
+
+// The set bits of the bytes p[0 : n], in two loops, one inside the other.
+popcount_bytes :: fn(p: ptr, n: u64) -> (c: u64)
+	#reads p[0 : n]
+	#writes none
+	[i: u64, b: u8, t: u8, w: u64] {
+	mov c, 0
+	mov i, 0
+	jae i, n, .done
+.bytes:
+	mov b, [p + i]
+.bits:
+	jz b, .next
+	mov t, b
+	and t, 1
+	movzx w, t
+	add.wrap c, w
+	shr b, 1
+	jmp .bits
+.next:
+	add.wrap i, 1
+	jb i, n, .bytes
+.done:
+	ret
+}
+
+// Copies n bytes from src to dst, last byte first, so an overlap with dst
+// above src is copied right.
+copy_down :: fn(dst: ptr, src: ptr, n: u64)
+	#reads src[0 : n]
+	#writes dst[0 : n]
+	[i: u64, b: u8] {
+	mov i, n
+.loop:
+	jz i, .done
+	sub.wrap i, 1
+	mov b, [src + i]
+	mov [dst + i], b
+	jmp .loop
+.done:
+	ret
+}
+```
+
+## Memory operands
+
+M3's delta (AA-3.1). The grammar of a memory operand is in [Bodies](#bodies-labels-and-instructions). This section says every shape it may take, where it may stand and how wide its access is. What an access does is docs/semantics.md, MEM-1 to MEM-14.
+
+| Shape | Example | Base |
+|---|---|---|
+| base | `[p]` | a `ptr` register, a data name or a slot |
+| base and displacement | `[p + 4]`, `[p - 4]`, `[b + Buf.len]` | as above |
+| base and index | `[p + i]` | as above |
+| base, scaled index | `[p + i*4]` | as above |
+| base, scaled index and displacement | `[p + j*4 + Item.value]`, `[table + i*4]` | as above |
+| displacement alone | `[0x7FFE0000]` | none: an absolute address, from -2^31 to 2^31-1 |
+
+- The parts stand in the order base, index, displacement (E0513). The base is a `ptr` register, a data name or a slot (E0516). The index is a `u64` or `i64` register, read as its 64 bits (E0515). The scale is 1, 2, 4 or 8, written after the index (`i*4`) and left out when it is 1 (E0514). The displacement is a constant `expr` of literals, constants, `Layout.field`, `size_of`, `align_of` and `len`, added and subtracted. It is worked out exactly and must lie from -2^31 to 2^31-1 (E0512). Any other shape, such as two indexes or an index subtracted, is E0512.
+- Memory operands stand in four operations only: `mov` (a load, or a store, never both: no line copies memory to memory), the source of `movzx.T` and `movsx.T`, and the source of `lea`. Anywhere else, an arithmetic source, a compare, a call argument, is rejected (E0530): load the value into a register first.
+- A load is as wide as its destination's type. A store is as wide as its source: a register's type, 8 bytes for `nil` and `&name`, or the suffix for an immediate (`mov.u32 [p], 0`, E0507 when it is missing). A suffix where a register, `nil` or `&name` gives the width is E0508.
+- `lea d, m` computes the address of `m` and touches no memory. `d` is a `ptr` and the base of `m` a `ptr` register (E0520). The address of data or a slot is `&name`, and a place inside one is `&name` in a register and then `lea`.
+- A slot is used only in a memory operand or as `&name` (E0522). A store to `rodata` named in the operand is E0527.
+
+<!-- fixture: addressing -->
+```aasm
+module addressing
+
+Item :: layout #size 16 #align 8 {
+	key: u64 @0,
+	value: u32 @8,
+	tag: u8 @12,
+}
+
+table :: rodata u32 [1, 2, 4, 8, 16]
+counts :: data u64 [0, 0, 0, 0]
+LAST :: u64 4
+
+// Every shape of a memory operand once, as a load, a store or an address.
+shapes :: fn(p: ptr, i: u64, j: i64) -> (r: u64) [q: ptr, x: u32, y: u64, b: u8, items: slot [4]Item] {
+	mov x, [p]
+	mov x, [p + 4]
+	mov x, [p - 4]
+	mov x, [p + i]
+	mov x, [p + i*4]
+	mov x, [p + j*4 + Item.value]
+	mov x, [table + i*4]
+	mov x, [table + LAST*4]
+	mov [items + Item.value], x
+	mov.u64 [items + Item.key], 0
+	mov.u8 [items + i*8 + Item.tag], 7
+	mov y, [counts + i*8]
+	add.wrap y, 1
+	mov [counts + i*8], y
+	lea q, [p + i*8 + 16]
+	mov [q], p
+	mov [q + 8], nil
+	mov q, &items
+	movzx.u8 r, [q + Item.tag]
+	movsx.i8 y, [p + j]
+	add.wrap r, y
+	mov b, [items + 12]
+	movzx y, b
+	add.wrap r, y
+	ret
+}
+```
+
+## Calls
+
+M3's delta (AA-3.1). A call is one line: `call [dests,] f(args)`. What it does, step by step, is docs/semantics.md, CALL-1 to CALL-9.
+
+- The callee is a function of this module, `module.function` of a module that is `use`d (E0308 if it is not exported), or `library.Function` of an import. Calls may be recursive, directly or through other functions.
+- Each argument is a register, an immediate, a constant, `&name` or `nil`, never a memory operand (E0530). Arguments match the parameters in number (E0702) and type (E0703). An immediate takes its parameter's type and must fit it (E0504). One register may be passed several times.
+- The destinations match the results in number (E0704) and type (E0705). A result cannot be dropped: each one goes to a register. The destinations are different registers (E0719). A destination may also be an argument, as in `call n, next(n)`: the arguments are read before the call and the results written after it.
+- Every register of the caller that is not a destination keeps its value across the call (semantics.md EFF-5).
+- The language puts no limit on how many parameters a function has. The convention decides where each one goes: on Win64 the first four in registers and the rest on the stack.
+- The callee's contract is checked at the call: `#cpu` (E0710), `#align` (E0711) and the memory it reads and writes (E0708, E0709, semantics.md EFF-1 to EFF-4).
+
+<!-- fixture: calls -->
+```aasm
+module calls
+
+import kernel32 "kernel32.dll" {
+	CreateFileA :: fn "win64" (name: ptr, access: u32, share: u32, security: ptr, disposition: u32, flags: u32, template_file: ptr) -> ptr
+	CloseHandle :: fn "win64" (handle: ptr) -> u32
+}
+
+GENERIC_READ :: u32 0x80000000
+OPEN_EXISTING :: u32 3
+path :: rodata "C:/temp/x.txt\0"
+
+// Recursion: each call has its own registers and slots.
+gcd :: fn(a: u64, b: u64) -> (g: u64) [r: u64] {
+	mov g, a
+	jz b, .done
+	mov r, a
+	rem r, b
+	call g, gcd(b, r)
+.done:
+	ret
+}
+
+// Two functions that call each other.
+is_even :: fn(n: u64) -> (e: u8) [m: u64] {
+	mov e, 1
+	jz n, .done
+	mov m, n
+	sub.wrap m, 1
+	call e, is_odd(m)
+.done:
+	ret
+}
+
+is_odd :: fn(n: u64) -> (o: u8) [m: u64] {
+	mov o, 0
+	jz n, .done
+	mov m, n
+	sub.wrap m, 1
+	call o, is_even(m)
+.done:
+	ret
+}
+
+// Six parameters: the last two are passed on the stack on Win64.
+mix :: fn(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> (r: u64) {
+	mov r, a
+	add.wrap r, b
+	xor r, c
+	add.wrap r, d
+	xor r, e
+	add.wrap r, f
+	ret
+}
+
+// Arguments as registers, immediates, constants, addresses and nil; a
+// destination that is also an argument; a call with no destination.
+callers :: fn(x: u64) -> (y: u64, ok: u32) [h: ptr, kept: u64, cell: slot u64] {
+	mov kept, x
+	call y, mix(x, 1, 2, 3, 4, x)
+	call y, mix(y, y, y, y, y, kept)
+	mov [cell], y
+	call bump(&cell)
+	mov y, [cell]
+	call h, kernel32.CreateFileA(&path, GENERIC_READ, 0, nil, OPEN_EXISTING, 0, nil)
+	call ok, kernel32.CloseHandle(h)
+	ret
+}
+
+bump :: fn(p: ptr)
+	#reads p[0 : 8]
+	#writes p[0 : 8]
+	[v: u64] {
+	mov v, [p]
+	add.wrap v, 1
+	mov [p], v
+	ret
+}
+```
+
+## Clobbers
+
+M3's delta (AA-3.1). `#clobber` on a function says which physical state a call to it may change: registers, `flags`, and `ymm.hi` or `zmm.hi` for the upper halves of the vector registers. In L1 it changes speed, never meaning: every virtual register keeps its value across every call, whatever the callee clobbers (semantics.md EFF-5). The rules are docs/semantics.md, CLOB-1 to CLOB-5.
+
+- Without `#clobber`, a function clobbers its convention's volatile set, which is `win64.volatile` for `"c"`, `"win64"` and `"vectorcall"` on Windows (semantics.md CLOB-1). An import always clobbers its convention's whole set.
+- A `#clobber` lists only members of that set, one by one or as `win64.volatile`. A register the convention keeps for the caller (`rbx`, `rsi`, `rdi`, `rbp`, `r12` to `r15`, `xmm6` to `xmm15`) is rejected (E0720), so a function never breaks its convention for a caller outside AntiASM.
+- A narrower `#clobber` is a promise AntiASM callers use: they may keep values in the registers it leaves out across the call, with no save.
+- For a function with a body, the tool counts what the body changes by name: the registers its results come back in, `flags` (every body changes them), what each of its L0 blocks writes or lists in `clobber`, and the clobbers of each function it calls. One of these outside its `#clobber` is rejected (E0712). The registers the tool picks for its own values are its business: it restores before `ret` any it uses outside `#clobber`.
+- A function with `---` is held to nothing here: the tool relies on its `#clobber` as written, and the object that defines it must keep it.
+
+<!-- fixture: clobbers -->
+```aasm
+module clobbers
+
+// A contract narrower than the convention: a caller may keep its values in
+// every volatile register but rax, rdx and the flags across a call to it.
+low_bits :: fn(x: u64, n: u8) -> (r: u64)
+	#clobber rax, rdx, flags
+	[c: u64] {
+	movzx c, n
+	mov r, x
+	and r, c
+	ret
+}
+
+// Its own contract holds what low_bits names, and r8 and rcx for its own
+// values, so s may stay in a register across the second call.
+twice :: fn(a: u64, b: u64) -> (r: u64)
+	#clobber rax, rcx, rdx, r8, flags
+	[s: u64, t: u64] {
+	call s, low_bits(a, 15)
+	call t, low_bits(b, 15)
+	mov r, s
+	add.wrap r, t
+	ret
+}
+
+// The high 64 bits of x * k. The block pins its outputs to rax and rdx, so
+// the function changes both, and its #clobber holds them.
+mul_high :: fn(x: u64, k: u64) -> (h: u64)
+	#clobber rax, rdx, flags
+	[lo: u64] {
+	x64 [in x, k; out lo = rax, h = rdx; clobber flags] {
+		mov rax, x
+		mul k
+	}
+	ret
+}
+
+// Declared here, defined in another object: the tool relies on its #clobber.
+fast_hash :: fn(p: ptr, n: u64) -> (h: u64)
+	#reads p[0 : n]
+	#writes none
+	#clobber rax, rcx, rdx, r8, xmm0, xmm1, flags
+	---
+```
+
+## Codes of M3's delta
+
+The delta needs three codes the catalogue does not have yet. Their numbers are taken here, so the stories that bring them cannot collide. Each story adds its code to docs/diagnostics.md and src/syntax/diagnostic.odin with the cases of tests/fixtures/diagnostics/CODE/, as every code has them.
+
+| Code | Stage | Message | Fix | Story |
+|---|---|---|---|---|
+| E0530 | check | `{op} takes no memory operand here; load it into a register first` | · | AA-3.3 |
+| E0719 | check | `destination {dest} is given twice in the call to {fn}` | · | AA-3.4 |
+| E0720 | check | `#clobber of {fn} names {reg}, which {conv} keeps for the caller` | maybe: delete it from `#clobber` | AA-3.4 |
+
 ## L0 blocks
 
 An L0 block holds exact instructions for one target inside an L1 function. In v0 the target is x64.
@@ -742,7 +1092,8 @@ Mnemonics and their suffixes are not reserved. They are read as mnemonics only a
 Each of these comes in the story named, as a delta to this file:
 
 - FP arithmetic, conversions and compares, and vector operations in L1 (M8). In v0, `f32`, `f64` and vector registers are moved, loaded, stored and passed, and computed on only in L0 blocks.
-- Indirect calls through a `ptr`, with a function type (M3 calls, if needed by AA-3.4, else M4).
+- Indirect calls through a `ptr`, with a function type, and jumps through a register or a table (M4 or later, by a delta of their own; M3 needs neither, DECISIONS.md D24). `&f` already gives a function's address, to hand to the operating system.
+- Tail calls, imports with a variable number of arguments (`printf`), and calls inside L0 blocks.
 - Initialised data of a layout type, and arrays of layouts in data (AA-3.7 if needed).
 - Typed templates and their expansions (M5 or later, by its own design and pick).
 - AArch64 `a64` blocks (M12), AVX-512 masks and broadcasts in L0 (M8).
@@ -766,5 +1117,10 @@ Every fenced `aasm` example above is a fixture for the parser (AA-2.2) and for `
 | `sum-loop` | labels and compare-and-branch |
 | `memory` | loads, stores, `lea`, width suffixes, data and layout operands |
 | `ops-m3` | every L1 operation and every condition |
+| `branches` | compares against registers, immediates and `nil`, `setCC`, a path that ends in `trap` |
+| `loops` | a loop tested at the bottom, two loops one inside the other, a loop tested at the top |
+| `addressing` | every shape of a memory operand, stores of `nil` and a `ptr`, `&` of a slot |
+| `calls` | recursion, two functions that call each other, six parameters, every kind of argument, a destination that is also an argument, imports with seven parameters |
+| `clobbers` | a `#clobber` narrower than the convention, its caller, an L0 block that pins `rax` and `rdx`, a function with `---` |
 | `l0-x64` | L0 blocks, clauses, a pinned register |
 | `fmt-in`, `fmt-out` | the canonical layout |

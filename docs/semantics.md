@@ -1,6 +1,6 @@
 # Semantics, v0
 
-What every L1 operation of grammar v0 means, at every edge, and what the tool may and may not assume about a program. The syntax is in docs/language.md and the diagnostics and their codes are in docs/diagnostics.md. The interpreter (AA-2.4) is this file made executable. Where the two disagree, one of them has a bug, and it is fixed with a test. This file changes only by a delta (AA-3.1 for M3, AA-8.8 for FP in L1).
+What every L1 operation of grammar v0 means, at every edge, and what the tool may and may not assume about a program. The syntax is in docs/language.md and the diagnostics and their codes are in docs/diagnostics.md. The interpreter (AA-2.4) is this file made executable. Where the two disagree, one of them has a bug, and it is fixed with a test. This file changes only by a delta (AA-3.1 for M3, AA-8.8 for FP in L1). M3's delta added CMP-5 to CMP-7, the CF, CALL and CLOB rules, MEM-10 to MEM-14 and ERR-8; it changed no rule that was there.
 
 Each rule has an ID (`INT-2`). Like a diagnostic code, an ID is never renumbered and never given another meaning. Each rule names the tests that will check it, with the story that writes them. [Rules against tests](#rules-against-tests) lists them all in one table.
 
@@ -13,14 +13,17 @@ Each rule has an ID (`INT-2`). Like a diagnostic code, an ID is never renumbered
 5. [Shifts and rotates](#shifts-and-rotates) (SH)
 6. [Division and remainder](#division-and-remainder) (DIV)
 7. [Compares and branches](#compares-and-branches) (CMP)
-8. [Flags](#flags) (FLAG)
-9. [Memory](#memory) (MEM)
-10. [Alignment](#alignment) (ALN)
-11. [Aliasing](#aliasing) (ALI)
-12. [Memory effects of calls](#memory-effects-of-calls) (EFF)
-13. [Floating point](#floating-point) (FP)
-14. [Errors and traps](#errors-and-traps) (ERR)
-15. [Rules against tests](#rules-against-tests)
+8. [Control flow](#control-flow) (CF)
+9. [Flags](#flags) (FLAG)
+10. [Memory](#memory) (MEM)
+11. [Alignment](#alignment) (ALN)
+12. [Aliasing](#aliasing) (ALI)
+13. [Memory effects of calls](#memory-effects-of-calls) (EFF)
+14. [Calls](#calls) (CALL)
+15. [Clobbers](#clobbers) (CLOB)
+16. [Floating point](#floating-point) (FP)
+17. [Errors and traps](#errors-and-traps) (ERR)
+18. [Rules against tests](#rules-against-tests)
 
 Notation: N is the width in bits of the type in question. MIN and MAX are the smallest and largest values of a signed type: -2^(N-1) and 2^(N-1)-1. "Mod 2^N" keeps the low N bits.
 
@@ -120,6 +123,22 @@ Why mod N: it is what both targets' 32- and 64-bit shift instructions do, so a s
 - **CMP-2.** `setCC` writes 1 when the condition holds and 0 when it does not, into a `u8` (E0525).
 - **CMP-3.** `jz` and `jnz` test an integer or a `ptr` for zero (for a `ptr`, for `nil`).
 - **CMP-4.** A compare never traps and has no effect besides its branch or its set.
+- **CMP-5.** The first operand `a` is a register (E0526). The second, `b`, is a register of `a`'s type, an immediate read in `a`'s type (VAL-4: it must fit, E0504, and a hexadecimal one is a bit pattern), or `nil` when `a` is a `ptr`. An integer literal is never compared with a `ptr` (E0605). Both are read once, when the line runs.
+- **CMP-6.** `jz a` is `je a, 0`, `jnz a` is `jne a, 0`, and for a `ptr` the 0 is `nil`.
+- **CMP-7.** `setCC d, a, b` reads `a` and `b` before it writes `d`, so `d` may be one of them: `setb x, x, y` with `x` a `u8` compares the old `x`.
+
+## Control flow
+
+M3's delta (AA-3.1). What a path is, for the checker, the verifier, the interpreter and every lowering. language.md's [Control flow](language.md#control-flow) gives the syntax.
+
+- **CF-1.** A call starts at the first line of the body. After a line runs, the next line in the text runs, unless the line is one of those of CF-2. A label line is no operation: it names the next line that is one.
+- **CF-2.** `jmp .l` goes to `.l`. A conditional jump (`jCC`, `jz`, `jnz`) goes to its label when its condition holds and to the next line when it does not. `ret` returns, `trap` traps (ERR-1), and neither goes on.
+- **CF-3.** Every path from the first line ends in `ret` or `trap`. A body that can reach its closing `}`, by running past its last line or by a jump to a label that stands just before it, is rejected (E0707). There is no implicit `ret`.
+- **CF-4.** Where paths join, at a line reached from more than one line, each register holds the value the path that arrived gave it, and memory holds what that path stored. Nothing else is merged: there are no flags (FLAG-1) and no hidden state. The checker counts a register as written at a join only when every path to it has written it (VAL-5, E0524).
+- **CF-5.** A loop is a jump back to a line that has already run. The tool never assumes that a loop ends (G-2): it keeps a loop with no exit, never removes it, and does not treat the lines after it as reached. A loop is a valid program whether or not it ends. In one thread, a loop that waits for memory to change and does not store to it waits for ever: the tool may read those bytes once (MEM-8), and another thread's stores are not in v0 (MEM-9).
+- **CF-6.** A line that no path from the first line reaches is checked for its names, types and operands like any other, so a mistake in it is still reported. The path rules (CF-3, VAL-5, EFF-3's proofs) do not look at it, it never runs, and the lowering need not emit it.
+- **CF-7.** A jump never traps and changes no register and no memory (CMP-4). Its condition reads its operands once, when it runs.
+- **CF-8.** A label's name is local to its function, and an L0 block's labels to the block (language.md). A jump from L1 into an L0 block, or out of one, is rejected (E0305, E0410). A jump's target is always a label, never a register (E0604).
 
 ## Flags
 
@@ -144,6 +163,12 @@ Why mod N: it is what both targets' 32- and 64-bit shift instructions do, so a s
 - **MEM-7.** Any other access is a program error of kind `memory` (ERR-3): a byte outside every live region, a slot after its call has returned, or a store to `rodata`. A store to `rodata` named in the operand is rejected before that (E0527). Natively the access happens as written: it faults if the page is not mapped or is read-only, and otherwise reads or writes whatever the process has there.
 - **MEM-8.** In v0 all memory is ordinary memory: there is no `volatile` and no device memory. The tool may remove, merge or move a load or a store only when every later reader still sees the same bytes, counting a callee's reads by its contract (EFF-1) and the caller's reads after `ret` through the parameters and data.
 - **MEM-9.** v0 has one thread: no atomics, fences or threads. If Odin calls into AntiASM code from two threads at once, those calls must not touch the same bytes where one of them writes, and the contracts show what each touches. Atomics and the memory order come with threads, in a delta of their own before the runtime of M9.
+
+- **MEM-10.** (M3's delta, AA-3.1.) A memory operand stands only in `mov` (as its destination, a store, or its source, a load, never both), as the source of `movzx.T` and `movsx.T`, and as the source of `lea`. Anywhere else it is rejected (E0530). So every line makes at most one access to memory, and an access is always a whole load or a whole store: no operation reads, changes and writes memory in one line.
+- **MEM-11.** The address of `[base + index*scale + disp]` is worked out as INT-6 says, from the registers' values when the line runs. A data name or a slot as the base gives its address; an index is read as its 64 bits, so an `i64` index may be negative. The displacement is a constant from -2^31 to 2^31-1 (E0512).
+- **MEM-12.** The width of an access: a load, its destination's type; a store, its source's type, 8 bytes for `nil` (all zero) and for `&name`, or the suffix `T` for an immediate, which must fit T (E0504). The suffix is written exactly when nothing else gives the width (E0507, E0508), and it agrees with a register that does (E0509).
+- **MEM-13.** `lea` reads only registers. It never touches memory and never traps, whatever address it gives, live or not (INT-6). The first access through that address is what MEM-5 and MEM-7 judge.
+- **MEM-14.** `&slot` is the slot's address while its call runs. A callee may read and write through it as its contract allows (EFF-1). After the call that owns the slot returns, any access through that address is `memory` (MEM-7).
 
 ## Alignment
 
@@ -172,6 +197,30 @@ Why mod N: it is what both targets' 32- and 64-bit shift instructions do, so a s
 - **EFF-3.** A contract binds both sides. The caller promises that every byte of each region with a range is live (MEM-4) for the whole call, and writable for `#writes`. The callee promises to stay inside its regions. The verifier proves what it can (E0708, E0709). The interpreter checks the rest at run time with kind `contract`: at the call, each region must lie in live memory, and in the callee, each access must lie in its own regions.
 - **EFF-4.** A region `a[x : y]` with y < x, or one that ends past 2^64, is the caller's error: kind `contract` at the call.
 - **EFF-5.** A call may change the physical registers in its callee's clobbers and nothing else. Every virtual register of the caller keeps its value. A body that changes more than its contract says is rejected (E0712, E0412).
+
+## Calls
+
+M3's delta (AA-3.1). What `call [dests,] f(args)` does, step by step. language.md's [Calls](language.md#calls) gives the syntax.
+
+- **CALL-1.** At the call, every argument is read first, all of them before the callee starts: a register's value, an immediate in its parameter's type (it must fit, E0504), `&name`'s address or `nil`. A register passed twice gives the same value twice. No argument is a memory operand (MEM-10). The number and types must match (E0702, E0703).
+- **CALL-2.** The callee runs with registers of its own. Its parameters hold the arguments, its results and locals have no value yet (VAL-5), and its slots are fresh (MEM-4). Nothing of the caller is visible to it but memory, within its contract (EFF-1).
+- **CALL-3.** When the callee returns, its results are written to the destinations in order, all at once. The destinations are different registers (E0719), and a destination may also have been an argument: it was read in CALL-1, before it is written. Every other register of the caller holds what it held before the call (EFF-5).
+- **CALL-4.** A trap in the callee ends the program there (ERR-2). Nothing returns to the caller and no destination is written.
+- **CALL-5.** Calls may be recursive, directly or through other functions. Each call has its own registers and slots, and how deep calls may nest is ERR-7.
+- **CALL-6.** A call to an import follows the import's written convention. Its contract is `any` for reads and writes (EFF-2) and its convention's whole volatile set for clobbers (CLOB-1). The interpreter runs an import only through a model of it, and ends `unmodelled` at one it has no model of (ERR-5).
+- **CALL-7.** At every call the callee's contract binds the caller: its `#cpu` must be in the caller's (E0710), each `#align` must be proved (ALN-3, E0711), and its regions hold as EFF-1 to EFF-4 say.
+- **CALL-8.** The language puts no limit on the number of parameters. The convention places them: on Win64 the first four in RCX, RDX, R8 and R9 (XMM0 to XMM3 for floats) and the rest on the stack, as docs/targets/win64.md says. A limit of one target's lowering is E0905 until its story lifts it (D20's fifth parameter: AA-3.4).
+- **CALL-9.** Not in v0: calls through a `ptr`, tail calls (a `call` followed by `ret` is a call and a return), imports with a variable number of arguments, and calls inside L0 blocks (E0212).
+
+## Clobbers
+
+M3's delta (AA-3.1). Which physical state a call may change, and how a function's `#clobber` is held to its body. language.md's [Clobbers](language.md#clobbers) gives the syntax.
+
+- **CLOB-1.** A function's clobbers are the physical registers, `flags` and the upper vector halves (`ymm.hi`, `zmm.hi`) a call to it may change. Without `#clobber` they are its convention's volatile set. On Windows, `"c"`, `"win64"` and `"vectorcall"` share one set, `win64.volatile`: RAX, RCX, RDX, R8 to R11; XMM0 to XMM5; XMM16 to XMM31 with their YMM and ZMM; the upper halves of every YMM and ZMM register; K0 to K7; and the status flags. Everything else, RBX, RSI, RDI, RBP, RSP, R12 to R15 and XMM6 to XMM15, the callee keeps. The direction flag and MXCSR are fixed (FLAG-5) and are no one's clobber.
+- **CLOB-2.** A `#clobber` names only members of its convention's volatile set (E0720). A function therefore never changes a register its convention keeps, and every caller outside AntiASM, which knows only the convention, stays right.
+- **CLOB-3.** For a function with a body, these count as changed: the registers its results come back in, `flags` (every body changes them), every register an L0 block of it writes or lists in `clobber` (`ymm.hi` and `zmm.hi` included), and the clobbers of every function it calls, as their contracts give them. One of these that is volatile and outside its `#clobber` is rejected (E0712). One that the convention keeps (an L0 block that writes RBX) is saved in the prologue and restored before each `ret`, as the convention asks of every function. The registers the tool picks for the function's own values are its own choice: it restores, before each `ret`, any of them outside `#clobber`.
+- **CLOB-4.** A function with `---` is not checked here: the tool relies on its `#clobber` as written, and the object that defines it must keep it.
+- **CLOB-5.** Clobbers change speed, never meaning. In L1 every virtual register keeps its value across every call (EFF-5): the tool keeps the values live across a call out of the callee's clobbers, or saves them around it. A narrower `#clobber` only lets it save less. The interpreter has no physical registers, so CLOB-1 to CLOB-4 are tested natively.
 
 ## Floating point
 
@@ -210,6 +259,8 @@ In v0, `f32` and `f64` are moved, loaded, stored, passed and bitcast (VAL-3), an
 - **ERR-5.** The interpreter ends a run in one of three ways: with the results (the exit code for `#entry`), with a trap (its kind, the function, the instruction ID and the span), or as `unmodelled` when it reaches an L0 block or an import it has no model of. `unmodelled` is not a trap of the program but a limit of the reference, and a test that meets it fails as a mistake in the test.
 - **ERR-6.** A program with any error diagnostic is not built (exit code 1, docs/diagnostics.md). Warnings do not stop the build unless `--deny-warnings` is given.
 - **ERR-7.** The interpreter limits how deep calls nest (100,000 by default, set with `--max-depth`) and stops past it with kind `stack`. A native run has the stack the target gives (1 MiB reserved on Windows by default), so the two limits differ, and a program that reaches either one is tested natively only.
+
+- **ERR-8.** (M3's delta, AA-3.1.) A loop need not end (CF-5), so the interpreter also counts the operations a run carries out. Past its limit (1,000,000,000 by default, set with `--max-steps`) it stops and ends as `budget`. Like `unmodelled` (ERR-5), `budget` is a limit of the reference, not a trap of the program, and a test that meets it fails as a mistake in the test.
 
 ## Rules against tests
 
@@ -304,3 +355,37 @@ Every rule above has the tests below. A name is what `aasm test` will run (`inte
 | ERR-4 | the fault report fixtures, one per kind seen natively | AA-6.2 |
 | ERR-6 | `cli.build-refuses-errors` | AA-2.10 |
 | ERR-7 | `interp.err.stack-depth` | AA-3.9 |
+
+The rules of M3's delta (AA-3.1). Its examples, the fixtures `branches`, `loops`, `addressing`, `calls` and `clobbers` of language.md, already parse and format to themselves (`syntax.parse.examples`, `syntax.fmt.examples`); each story below also runs them through its own stage.
+
+| Rule | Tests | Story |
+|---|---|---|
+| CMP-5 | `diag-E0526` (an immediate first operand), `diag-E0504` (an immediate that does not fit), `diag-E0605` (a `ptr` against a literal) | AA-3.2 |
+| CMP-5, CMP-6 | `interp.cmp.immediates-and-nil`: every condition against an immediate at the limits of its type, and `je`, `jz` of a `ptr` against `nil` | AA-3.9 |
+| CMP-7 | `interp.cmp.set-onto-operand` | AA-3.9 |
+| CF-1, CF-2 | `interp.cf.paths`: the fixtures `branches` and `loops` over chosen inputs, each result against the one written in the test | AA-3.9 |
+| CF-3 | `diag-E0707`: past the last line, and a jump to a label before `}` | AA-3.2 |
+| CF-4 | `diag-E0524`: a register written on one path of two into a join, and on both | AA-3.2 |
+| CF-5 | `opt.keeps-endless-loop` | AA-7.3 |
+| CF-5, ERR-8 | `interp.err.step-budget`: a loop with no exit ends as `budget` at the limit set | AA-3.9 |
+| CF-6 | `ir.unreachable-checked`: a type mistake on a line no path reaches is reported, and the line gives no E0524 or E0707 | AA-3.2 |
+| CF-7, CF-8 | `diag-E0305` (a jump into an L0 block), `diag-E0604` (a jump to a register) | AA-3.2 |
+| CF-1 to CF-8 | `native.random.seeds`: the random programs have loops, joins and unreachable lines | AA-3.8 |
+| MEM-10 | `diag-E0530`: an arithmetic source, a compare, a call argument and a copy from memory to memory | AA-3.3 |
+| MEM-11 | `win64.addressing`: each shape of the fixture `addressing` encoded, against its bytes in tests/fixtures/win64 | AA-3.3 |
+| MEM-11 | `diag-E0512`, `diag-E0513`, `diag-E0514`, `diag-E0515`, `diag-E0516` | AA-3.3 |
+| MEM-12 | `diag-E0507`, `diag-E0508`, `diag-E0509`; `interp.mem.widths` (stores of `nil` and `&name` too) | AA-3.3, AA-3.9 |
+| MEM-13 | `interp.mem.lea-no-access`: `lea` to an address in no live region, then no access | AA-3.9 |
+| MEM-14 | `interp.mem.out-of-region` (a slot after its call returned, through `&slot`) | AA-3.9 |
+| CALL-1, CALL-3 | `interp.call.arguments-then-results`: a destination that is an argument, a register passed twice | AA-3.9 |
+| CALL-3 | `diag-E0719` | AA-3.4 |
+| CALL-2, CALL-5 | `interp.call.recursion`: `gcd`, `is_even` and `is_odd` of the fixture `calls`, fresh slots in every call | AA-3.9 |
+| CALL-4 | `interp.call.trap-in-callee`: no destination written, the trap's function is the callee | AA-3.9 |
+| CALL-6 | `win64.import-calls`: a call to an import with seven parameters, run natively | AA-3.4 |
+| CALL-7 | `diag-E0710`, `diag-E0711` | AA-3.4 |
+| CALL-8 | `native.call.stack-arguments`: five, six and seven parameters, native against the interpreter | AA-3.4 |
+| CLOB-1, CLOB-3, CLOB-5 | `native.clobber-kept`: every register outside a callee's `#clobber` holds its value after the call, the fixture `clobbers` and the convention's own set | AA-3.4 |
+| CLOB-2 | `diag-E0720` | AA-3.4 |
+| CLOB-3 | `diag-E0712`: a block's clobber, a callee's, a result register and `flags`, each outside `#clobber` | AA-3.4 |
+| CLOB-3 | `win64.prologue-saves`: a block that writes RBX, and allocated registers outside `#clobber`, saved and restored | AA-3.5 |
+| CLOB-4 | none: the object that defines the function is tested where it is built | |
