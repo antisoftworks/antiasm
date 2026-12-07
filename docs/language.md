@@ -714,7 +714,7 @@ M3's delta (AA-3.1). The grammar of a memory operand is in [Bodies](#bodies-labe
 | base, scaled index and displacement | `[p + j*4 + Item.value]`, `[table + i*4]` | as above |
 | displacement alone | `[0x7FFE0000]` | none: an absolute address, from -2^31 to 2^31-1 |
 
-- The parts stand in the order base, index, displacement (E0513). The base is a `ptr` register, a data name or a slot (E0516). The index is a `u64` or `i64` register, read as its 64 bits (E0515). The scale is 1, 2, 4 or 8, written after the index (`i*4`) and left out when it is 1 (E0514). The displacement is a constant `expr` of literals, constants, `Layout.field`, `size_of`, `align_of` and `len`, added and subtracted. It is worked out exactly and must lie from -2^31 to 2^31-1 (E0512). Any other shape, such as two indexes or an index subtracted, is E0512.
+- The parts stand in the order base, index, displacement (E0513). The base is a `ptr` register, a data name or a slot (E0516). The index is a `u64` or `i64` register, read as its 64 bits (E0515). The scale is 1, 2, 4 or 8, written after the index (`i*4`) and left out when it is 1 (E0514). The displacement is a constant `expr` of literals, constants, `Layout.field`, `size_of`, `align_of` and `len`, joined by `+`, `-` and `*` (`[table + LAST*4]`). A product tells its kind by its names: one with a register in it is the index and its scale, one of constants only is part of the displacement. The displacement is worked out exactly and must lie from -2^31 to 2^31-1 (E0512). Any other shape, such as two indexes, an index subtracted, or a register multiplied by a register, is E0512.
 - Memory operands stand in four operations only: `mov` (a load, or a store, never both: no line copies memory to memory), the source of `movzx.T` and `movsx.T`, and the source of `lea`. Anywhere else, an arithmetic source, a compare, a call argument, is rejected (E0530): load the value into a register first.
 - A load is as wide as its destination's type. A store is as wide as its source: a register's type, 8 bytes for `nil` and `&name`, or the suffix for an immediate (`mov.u32 [p], 0`, E0507 when it is missing). A suffix where a register, `nil` or `&name` gives the width is E0508.
 - `lea d, m` computes the address of `m` and touches no memory. `d` is a `ptr` and the base of `m` a `ptr` register (E0520). The address of data or a slot is `&name`, and a place inside one is `&name` in a register and then `lea`.
@@ -737,6 +737,7 @@ LAST :: u64 4
 // Every shape of a memory operand once, as a load, a store or an address.
 shapes :: fn(p: ptr, i: u64, j: i64) -> (r: u64) [q: ptr, x: u32, y: u64, b: u8, items: slot [4]Item] {
 	mov x, [p]
+	mov x, [0x7FFE0000]
 	mov x, [p + 4]
 	mov x, [p - 4]
 	mov x, [p + i]

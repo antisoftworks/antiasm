@@ -12,6 +12,7 @@ fn shapes
   locals q:ptr x:u32 y:u64 b:u8 items:slot [4]Item
   body
     mov x [p]
+    mov x [0x7FFE0000]
     mov x [(+ p 4)]
     mov x [(- p 4)]
     mov x [(+ p i)]
