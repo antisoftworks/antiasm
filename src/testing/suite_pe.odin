@@ -391,6 +391,31 @@ test_pe_rejects :: proc(t: ^T) {
 		same_bytes(t, "functions that touch", image[0x464:][:len(want)], want)
 	}
 
+	// Unwind data and no imports: .rdata is written for it alone, .xdata at
+	// its start, and the Exception directory points to .pdata after it.
+	leaf := pe.Program{code = []byte{0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3}} // mov eax, 42; ret
+	image, err = pe.write(with_functions(leaf, {0, 6, info}), context.temp_allocator)
+	if expect(t, err.kind == .None, "unwind data without imports: %v", err) {
+		same_bytes(t, "NumberOfSections", image[0x86:][:2], []byte{2, 0})
+		directories := []byte{
+			0, 0, 0, 0, 0, 0, 0, 0, //                      import: none
+			0, 0, 0, 0, 0, 0, 0, 0, //                      resource
+			0x04, 0x20, 0, 0, 0x0C, 0, 0, 0, //             exception: .pdata at 0x2004, one entry
+		}
+		same_bytes(t, "the data directories", image[0x110:][:len(directories)], directories)
+		rdata := []byte{
+			0x2E, 0x72, 0x64, 0x61, 0x74, 0x61, 0, 0, //    .rdata
+			0x10, 0, 0, 0, 0x00, 0x20, 0, 0, //             16 bytes at 0x2000
+			0x00, 0x02, 0, 0, 0x00, 0x04, 0, 0, //          one file alignment at 0x400
+		}
+		same_bytes(t, "the .rdata section header", image[0x1B0:][:len(rdata)], rdata)
+		data := []byte{
+			1, 0, 0, 0, //                                  .xdata
+			0x00, 0x10, 0, 0, 0x06, 0x10, 0, 0, 0x00, 0x20, 0, 0, // .pdata
+		}
+		same_bytes(t, ".rdata", image[0x400:][:len(data)], data)
+	}
+
 	expect_diagnostic(t, program, {}, "E0999", "internal error in the PE writer: no error; this is a bug in aasm")
 }
 
