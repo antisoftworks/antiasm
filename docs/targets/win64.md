@@ -58,7 +58,7 @@ A `.trap` operation whose result does not fit its type stops the program on the 
 
 ## Entry
 
-`win64.entry` (src/target/x64/win64/entry.odin) gives the code Windows starts a program at. It calls the module's `#entry` function, which takes nothing and returns a `u32` (language.md), and passes that `u32` to `kernel32!ExitProcess`:
+`win64.entry` (src/target/x64/win64/entry.odin) gives the code Windows starts a program at, a fixed sequence that `win64.entry` checks against `x64.encode` and `unwind_info`. It calls the module's `#entry` function, which takes nothing and returns a `u32` (language.md), and passes that `u32` to `kernel32!ExitProcess`:
 
 | Bytes | Instruction | |
 |---|---|---|

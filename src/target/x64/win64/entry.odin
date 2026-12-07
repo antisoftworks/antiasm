@@ -4,8 +4,6 @@
 // walk of the stack from main reaches through it to Windows.
 package win64
 
-import x64 ".."
-
 // The stub's code and the two places in it that the image fills in.
 Entry :: struct {
 	code:      []byte,
@@ -19,29 +17,27 @@ Entry :: struct {
 // of shadow space each callee may use.
 ENTRY_FRAME :: SHADOW + 8
 
-// The stub:
-//
-//	sub rsp, 40           ; the prologue, the stub's only unwind code
-//	call main             ; the exit code in EAX, a u32 (#entry)
-//	mov ecx, eax
-//	call [rip + slot]     ; ExitProcess, which does not return
-//	ud2                   ; so nothing runs past it
-//
-// The encodings are fixed: the encoder takes each of them.
+// The stub, a fixed sequence. `win64.entry` checks that x64.encode gives
+// each of these instructions and unwind_info this UNWIND_INFO.
+@(rodata, private = "file")
+ENTRY_CODE := [?]u8{
+	0x48, 0x83, 0xEC, ENTRY_FRAME, // sub rsp, 40: the prologue
+	0xE8, 0, 0, 0, 0, //              call main: the exit code in EAX, a u32 (#entry)
+	0x89, 0xC1, //                    mov ecx, eax
+	0xFF, 0x15, 0, 0, 0, 0, //        call [rip + slot]: ExitProcess, which does not return
+	0x0F, 0x0B, //                    ud2: so nothing runs past it
+}
+
+// Version 1, a prologue of 4 bytes, one code: at 4, UWOP_ALLOC_SMALL of
+// (4 + 1) * 8 = 40, padded to an even count.
+@(rodata, private = "file")
+ENTRY_UNWIND := [?]u8{1, 4, 1, 0, 0x04, 0x42, 0, 0}
+
+// The stub, its code and unwind data copied into allocator.
 entry :: proc(allocator := context.allocator) -> Entry {
-	context.allocator = allocator
-	code := make([dynamic]byte)
-	add :: proc(code: ^[dynamic]byte, mnemonic: x64.Mnemonic, operands: ..x64.Operand) -> int {
-		encoded, _, _ := x64.encode(mnemonic, ..operands)
-		append(code, ..encoded.bytes[:encoded.length])
-		return len(code)
-	}
-	prolog := add(&code, .SUB, x64.Register.RSP, x64.Immediate(ENTRY_FRAME))
-	main_call := add(&code, .CALL, x64.Relative{}) - 4
-	add(&code, .MOV, x64.Register.ECX, x64.Register.EAX)
-	exit_call := add(&code, .CALL, x64.Rip_Relative{}) - 4
-	add(&code, .UD2)
-	steps := [?]Prolog_Step{{prolog, Alloc(ENTRY_FRAME)}}
-	unwind, _ := unwind_info(steps[:]) // one allocation of 40 at 4: always one it can say
-	return {code[:], main_call, exit_call, unwind}
+	code := make([]byte, len(ENTRY_CODE), allocator)
+	copy(code, ENTRY_CODE[:])
+	unwind := make([]byte, len(ENTRY_UNWIND), allocator)
+	copy(unwind, ENTRY_UNWIND[:])
+	return {code, 5, 0xD, unwind}
 }

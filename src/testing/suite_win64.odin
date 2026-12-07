@@ -85,6 +85,37 @@ test_win64_entry :: proc(t: ^T) {
 	same_bytes(t, "the entry stub", stub.code, want)
 	expect(t, stub.main_call == 5 && stub.exit_call == 0xD, "the fields at 0x%X and 0x%X, expected 0x5 and 0xD", stub.main_call, stub.exit_call)
 	same_bytes(t, "the stub's UNWIND_INFO", stub.unwind, []byte{1, 4, 1, 0, 0x04, 0x42, 0, 0})
+
+	// The stub's constants are what the encoder and unwind_info give: each
+	// instruction, its two fields at the ends of the calls, and the
+	// prologue's one step.
+	encoded := make([dynamic]byte, context.temp_allocator)
+	ends: [5]int
+	Instruction :: struct {
+		mnemonic: x64.Mnemonic,
+		operands: [2]x64.Operand,
+		count:    int,
+	}
+	instructions := [5]Instruction{
+		{.SUB, {x64.Register.RSP, x64.Immediate(win64.ENTRY_FRAME)}, 2},
+		{.CALL, {x64.Relative{}, nil}, 1},
+		{.MOV, {x64.Register.ECX, x64.Register.EAX}, 2},
+		{.CALL, {x64.Rip_Relative{}, nil}, 1},
+		{.UD2, {}, 0},
+	}
+	for &ins, n in instructions {
+		e, _, err := x64.encode(ins.mnemonic, ..ins.operands[:ins.count])
+		expect(t, err == .None, "%v does not encode: %v", ins.mnemonic, err)
+		append(&encoded, ..e.bytes[:e.length])
+		ends[n] = len(encoded)
+	}
+	same_bytes(t, "the stub as the encoder gives it", stub.code, encoded[:])
+	expect(t, stub.main_call == ends[1] - 4 && stub.exit_call == ends[3] - 4, "the fields at 0x%X and 0x%X, the calls end at 0x%X and 0x%X", stub.main_call, stub.exit_call, ends[1], ends[3])
+	steps := [?]win64.Prolog_Step{{ends[0], win64.Alloc(win64.ENTRY_FRAME)}}
+	info, said := win64.unwind_info(steps[:], context.temp_allocator)
+	if expect(t, said, "unwind_info refuses the stub's prologue") {
+		same_bytes(t, "the stub's UNWIND_INFO as unwind_info gives it", stub.unwind, info)
+	}
 }
 
 // tests/fixtures/win64/entry.aasm made into a program: its functions as
